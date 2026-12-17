@@ -1,4 +1,5 @@
 import os
+import json
 import requests
 import time
 import threading
@@ -13,6 +14,7 @@ CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 OTL_COOKIE = os.getenv("OTL_COOKIE", "")
 OTL_MIN_PREMIUM = os.getenv("OTL_MIN_PREMIUM", "90000")
+STATE_FILE = "auto_state.json"
 
 class Signal(BaseModel):
     side: str
@@ -27,8 +29,12 @@ def send_telegram_message(text: str):
         return {"ok": False, "error": "TELEGRAM_BOT_TOKEN ba TELEGRAM_CHANNEL_ID set kora hoyni."}
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     payload = {"chat_id": CHANNEL_ID, "text": text, "parse_mode": "HTML"}
-    r = requests.post(url, json=payload, timeout=10)
-    return r.json()
+    try:
+        r = requests.post(url, json=payload, timeout=10)
+        return r.json()
+    except Exception as e:
+        print("Telegram send error:", e)
+        return {"ok": False, "error": str(e)}
 
 @app.get("/api/gold-price")
 def get_gold_price():
@@ -111,8 +117,8 @@ async def webhook(request: Request):
 
 # ================= AUTO SIGNAL & BREAKEVEN ENGINE =================
 AUTO_ENABLED = os.getenv("AUTO_SIGNAL_ENABLED", "true").lower() == "true"
-CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))   # seconds
-COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))      # 15 min after close
+CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))    # seconds
+COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))       # 15 min after close
 ZONE_TOLERANCE = 3.50   # Key level-er ±$3.50 moddhe zone detect korbe
 SL_POINTS = 7.00        # Default SL distance ($)
 TP1_POINTS = 10.00      # Default TP1 distance ($)
@@ -138,12 +144,30 @@ auto_state = {
     "last_bias": "NEUTRAL",
     "last_check": "",
     "last_closed_at": 0,
-    "last_signal_zone": ""
+    "last_signal_zone": "",
+    "last_error": "",
+    "last_tg": None
 }
 state_lock = threading.Lock()
 
+def save_state():
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(auto_state, f)
+    except Exception:
+        pass
+
+def load_state():
+    try:
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                auto_state.update(saved)
+    except Exception:
+        pass
+
 def get_otl_bias():
-    """OTL options flow theke live Bullish/Bearish bias ber kore"""
     try:
         res = get_otl_bubbles()
         if not res.get("ok") or not isinstance(res.get("trades"), list):
@@ -153,7 +177,6 @@ def get_otl_bias():
             prem = float(t.get("premium") or 0)
             is_call = str(t.get("instrument_class", "")).upper() == "C"
             is_long = str(t.get("side", "")).upper() == "LONG"
-            # Bull: LC or SP | Bear: LP or SC
             if (is_long and is_call) or (not is_long and not is_call):
                 bull += prem
             else:
@@ -167,21 +190,20 @@ def get_otl_bias():
         return "NEUTRAL", 0.0, 0.0
 
 def check_and_manage_trade(price: float):
-    trade = auto_state["active_trade"]
+    with state_lock:
+        trade = dict(auto_state["active_trade"]) if auto_state["active_trade"] else None
     if not trade:
         return
 
     side = trade["side"]
-    entry = trade["entry"]
-    sl = trade["sl"]
-    tp1 = trade["tp1"]
-    tp2 = trade["tp2"]
+    entry = float(trade["entry"])
+    sl = float(trade["sl"])
+    tp1 = float(trade["tp1"])
+    tp2 = float(trade["tp2"])
     move = (price - entry) if side == "BUY" else (entry - price)
 
     # 1. Breakeven Trigger
     if not trade["be_sent"] and move >= BE_TRIGGER:
-        trade["be_sent"] = True
-        trade["sl"] = entry
         msg = (
             f"🛡️ <b>BREAKEVEN UPDATE — GOLD {side}</b>\n"
             f"━━━━━━━━━━━━━━\n"
@@ -191,16 +213,19 @@ def check_and_manage_trade(price: float):
             f"🎯 <b>Target TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
             f"━━━━━━━━━━━━━━\n<i>Auto Risk Manager (@GoldFXZbot)</i>"
         )
-        send_telegram_message(msg)
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            if res.get("ok") and auto_state["active_trade"]:
+                auto_state["active_trade"]["be_sent"] = True
+                auto_state["active_trade"]["sl"] = entry
+                save_state()
         return
 
     # 2. TP1 Hit
     if not trade["tp1_hit"]:
         hit_tp1 = (price >= tp1) if side == "BUY" else (price <= tp1)
         if hit_tp1:
-            trade["tp1_hit"] = True
-            trade["be_sent"] = True
-            trade["sl"] = entry
             msg = (
                 f"✅ <b>TP1 HIT — GOLD {side}</b>\n"
                 f"━━━━━━━━━━━━━━\n"
@@ -209,7 +234,14 @@ def check_and_manage_trade(price: float):
                 f"🎯 <b>Next TP2:</b> ${tp2:.2f}\n"
                 f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
             )
-            send_telegram_message(msg)
+            res = send_telegram_message(msg)
+            with state_lock:
+                auto_state["last_tg"] = res
+                if res.get("ok") and auto_state["active_trade"]:
+                    auto_state["active_trade"]["tp1_hit"] = True
+                    auto_state["active_trade"]["be_sent"] = True
+                    auto_state["active_trade"]["sl"] = entry
+                    save_state()
             return
 
     # 3. TP2 Hit (Trade Closed)
@@ -222,9 +254,13 @@ def check_and_manage_trade(price: float):
             f"📍 <b>Entry was:</b> ${entry:.2f}\n"
             f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
         )
-        send_telegram_message(msg)
-        auto_state["active_trade"] = None
-        auto_state["last_closed_at"] = time.time()
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            if res.get("ok"):
+                auto_state["active_trade"] = None
+                auto_state["last_closed_at"] = time.time()
+                save_state()
         return
 
     # 4. SL or Breakeven Hit (Trade Closed)
@@ -239,13 +275,18 @@ def check_and_manage_trade(price: float):
             f"💥 <b>Exit Price:</b> ${price:.2f}\n"
             f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
         )
-        send_telegram_message(msg)
-        auto_state["active_trade"] = None
-        auto_state["last_closed_at"] = time.time()
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            if res.get("ok"):
+                auto_state["active_trade"] = None
+                auto_state["last_closed_at"] = time.time()
+                save_state()
 
 def try_open_signal(price: float, bias: str, bull: float, bear: float):
-    if time.time() - auto_state["last_closed_at"] < COOLDOWN_SECONDS:
-        return
+    with state_lock:
+        if time.time() - auto_state["last_closed_at"] < COOLDOWN_SECONDS:
+            return
 
     for z in KEY_ZONES:
         if abs(price - z["price"]) <= ZONE_TOLERANCE:
@@ -270,19 +311,6 @@ def try_open_signal(price: float, bias: str, bull: float, bear: float):
                 tp2 = round(entry - TP2_POINTS, 2)
                 emoji = "🔴"
 
-            auto_state["active_trade"] = {
-                "side": side,
-                "zone": z["name"],
-                "entry": entry,
-                "sl": sl,
-                "tp1": tp1,
-                "tp2": tp2,
-                "be_sent": False,
-                "tp1_hit": False,
-                "opened_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
-            }
-            auto_state["last_signal_zone"] = z["name"]
-
             msg = (
                 f"{emoji} <b>AUTO GOLD {side} SIGNAL</b>\n"
                 f"━━━━━━━━━━━━━━\n"
@@ -295,34 +323,64 @@ def try_open_signal(price: float, bias: str, bull: float, bear: float):
                 f"🛡️ <b>BE Trigger:</b> Auto alert at +${BE_TRIGGER:.2f}\n"
                 f"━━━━━━━━━━━━━━\n<i>Auto Engine (@GoldFXZbot)</i>"
             )
-            send_telegram_message(msg)
+            res = send_telegram_message(msg)
+            with state_lock:
+                auto_state["last_tg"] = res
+                if res.get("ok"):
+                    auto_state["active_trade"] = {
+                        "side": side,
+                        "zone": z["name"],
+                        "entry": entry,
+                        "sl": sl,
+                        "tp1": tp1,
+                        "tp2": tp2,
+                        "be_sent": False,
+                        "tp1_hit": False,
+                        "opened_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+                    }
+                    auto_state["last_signal_zone"] = z["name"]
+                    save_state()
             return
 
 def auto_signal_loop():
+    last_otl_fetch = 0
+    cached_bias, cached_bull, cached_bear = "NEUTRAL", 0.0, 0.0
     while True:
         try:
             with state_lock:
                 enabled = auto_state["enabled"]
+                has_trade = auto_state["active_trade"] is not None
+
             if enabled:
                 gp = get_gold_price()
                 price = gp.get("price")
                 if price:
                     price = float(price)
-                    bias, bull, bear = get_otl_bias()
                     with state_lock:
                         auto_state["last_price"] = price
-                        auto_state["last_bias"] = bias
                         auto_state["last_check"] = time.strftime("%H:%M:%S UTC", time.gmtime())
-                        if auto_state["active_trade"]:
-                            check_and_manage_trade(price)
-                        else:
-                            try_open_signal(price, bias, bull, bear)
+                        auto_state["last_error"] = ""
+
+                    if has_trade:
+                        # Trade active thakle OTL call na kore instant price check
+                        check_and_manage_trade(price)
+                    else:
+                        now = time.time()
+                        if now - last_otl_fetch >= 25:
+                            cached_bias, cached_bull, cached_bear = get_otl_bias()
+                            last_otl_fetch = now
+                            with state_lock:
+                                auto_state["last_bias"] = cached_bias
+                        try_open_signal(price, cached_bias, cached_bull, cached_bear)
         except Exception as e:
+            with state_lock:
+                auto_state["last_error"] = str(e)
             print("Auto signal error:", e)
         time.sleep(CHECK_INTERVAL)
 
 @app.on_event("startup")
 def start_auto_engine():
+    load_state()
     t = threading.Thread(target=auto_signal_loop, daemon=True)
     t.start()
 
@@ -335,6 +393,7 @@ def get_auto_status():
 def toggle_auto_signal():
     with state_lock:
         auto_state["enabled"] = not auto_state["enabled"]
+        save_state()
         return {"ok": True, "enabled": auto_state["enabled"]}
 
 @app.post("/api/auto-reset")
@@ -342,8 +401,10 @@ def reset_auto_trade():
     with state_lock:
         auto_state["active_trade"] = None
         auto_state["last_closed_at"] = 0
+        save_state()
         return {"ok": True, "message": "Active trade cleared."}
 # ==================================================================
+
 @app.get("/")
 def dashboard():
     return FileResponse("index.html")
