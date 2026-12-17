@@ -3,6 +3,7 @@ import json
 import requests
 import time
 import threading
+from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -14,7 +15,11 @@ CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 OTL_COOKIE = os.getenv("OTL_COOKIE", "")
 OTL_MIN_PREMIUM = os.getenv("OTL_MIN_PREMIUM", "90000")
+WHALE_ENABLED = os.getenv("WHALE_ALERT_ENABLED", "true").lower() == "true"
+WHALE_MIN_PREMIUM = float(os.getenv("WHALE_MIN_PREMIUM", "200000"))
 STATE_FILE = "auto_state.json"
+
+BD_TZ = timezone(timedelta(hours=6))
 
 class Signal(BaseModel):
     side: str
@@ -115,7 +120,7 @@ async def webhook(request: Request):
     )
     return send_signal(sig)
 
-# ================= AUTO SIGNAL & BREAKEVEN ENGINE =================
+# ================= AUTO SIGNAL, BREAKEVEN & WHALE ENGINE =================
 AUTO_ENABLED = os.getenv("AUTO_SIGNAL_ENABLED", "true").lower() == "true"
 CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))    # seconds
 COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))       # 15 min after close
@@ -139,8 +144,14 @@ KEY_ZONES = [
 
 auto_state = {
     "enabled": AUTO_ENABLED,
+    "whale_enabled": WHALE_ENABLED,
+    "whale_min_premium": WHALE_MIN_PREMIUM,
+    "whale_seeded": False,
+    "sent_whale_ids": [],
+    "last_whale_at": "",
     "active_trade": None,
     "last_price": None,
+    "last_cme": None,
     "last_bias": "NEUTRAL",
     "last_check": "",
     "last_closed_at": 0,
@@ -167,27 +178,113 @@ def load_state():
     except Exception:
         pass
 
-def get_otl_bias():
-    try:
-        res = get_otl_bubbles()
-        if not res.get("ok") or not isinstance(res.get("trades"), list):
-            return "NEUTRAL", 0.0, 0.0
-        bull, bear = 0.0, 0.0
-        for t in res["trades"]:
-            prem = float(t.get("premium") or 0)
-            is_call = str(t.get("instrument_class", "")).upper() == "C"
-            is_long = str(t.get("side", "")).upper() == "LONG"
-            if (is_long and is_call) or (not is_long and not is_call):
-                bull += prem
-            else:
-                bear += prem
-        if bull > bear * 1.15:
-            return "BULL", bull, bear
-        if bear > bull * 1.15:
-            return "BEAR", bull, bear
-        return "NEUTRAL", bull, bear
-    except Exception:
-        return "NEUTRAL", 0.0, 0.0
+def make_trade_id(t: dict) -> str:
+    if t.get("id") is not None:
+        return str(t["id"])
+    return f"{t.get('timestamp', '')}|{t.get('symbol', '')}|{t.get('strike', '')}|{t.get('premium', '')}|{t.get('size', '')}"
+
+def calc_bias_from_trades(trades: list):
+    bull, bear = 0.0, 0.0
+    for t in trades:
+        prem = float(t.get("premium") or 0)
+        is_call = str(t.get("instrument_class", "")).upper() == "C"
+        is_long = str(t.get("side", "")).upper() == "LONG"
+        if (is_long and is_call) or (not is_long and not is_call):
+            bull += prem
+        else:
+            bear += prem
+    if bull > bear * 1.15:
+        return "BULL", bull, bear
+    if bear > bull * 1.15:
+        return "BEAR", bull, bear
+    return "NEUTRAL", bull, bear
+
+def process_whale_alerts(trades: list, spot_price: float, cme_price):
+    if not WHALE_ENABLED or not trades:
+        return
+
+    with state_lock:
+        seeded = auto_state.get("whale_seeded", False)
+        sent_ids = list(auto_state.get("sent_whale_ids", []))
+
+    # Prothom run-e purono order gulo spam na kore shudhu ID save kore rakhbe
+    if not seeded:
+        with state_lock:
+            auto_state["sent_whale_ids"] = [make_trade_id(t) for t in trades][-200:]
+            auto_state["whale_seeded"] = True
+            save_state()
+        return
+
+    sent_set = set(sent_ids)
+    new_whales = []
+    for t in trades:
+        tid = make_trade_id(t)
+        if tid in sent_set:
+            continue
+        prem = float(t.get("premium") or 0)
+        if prem >= WHALE_MIN_PREMIUM:
+            new_whales.append((tid, t))
+
+    for tid, t in reversed(new_whales):
+        prem = float(t.get("premium") or 0)
+        size = t.get("size", "-")
+        strike = float(t.get("strike") or 0)
+        symbol = t.get("symbol") or "GC"
+        is_call = str(t.get("instrument_class", "")).upper() == "C"
+        is_long = str(t.get("side", "")).upper() == "LONG"
+
+        if is_long and is_call:
+            action = "🟢 LONG CALL (LC) — <i>Bullish Call Sweep</i>"
+            sentiment = "BULLISH"
+        elif is_long and not is_call:
+            action = "🔴 LONG PUT (LP) — <i>Bearish Put Sweep</i>"
+            sentiment = "BEARISH"
+        elif not is_long and not is_call:
+            action = "🔵 SHORT PUT (SP) — <i>Bullish / Support Hedge</i>"
+            sentiment = "BULLISH (HEDGE)"
+        else:
+            action = "🔵 SHORT CALL (SC) — <i>Bearish / Cap Hedge</i>"
+            sentiment = "BEARISH (HEDGE)"
+
+        gap_line = ""
+        spot_equiv_line = ""
+        if cme_price is not None and spot_price:
+            cme_gap = cme_price - spot_price
+            spot_equiv = strike - cme_gap if strike > 0 else 0
+            spot_equiv_line = f"🎯 <b>Spot Equiv. Strike:</b> <b>${spot_equiv:.2f}</b>\n"
+            gap_line = f"💱 <b>Gold Spot:</b> ${spot_price:.2f} | <b>CME:</b> ${cme_price:.2f} (Gap: {cme_gap:+.2f})\n"
+        elif spot_price:
+            gap_line = f"💱 <b>Gold Spot:</b> ${spot_price:.2f}\n"
+
+        ts_raw = str(t.get("timestamp") or "")
+        try:
+            dt_utc = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+            bd_time = dt_utc.astimezone(BD_TZ).strftime("%I:%M:%S %p BD")
+        except Exception:
+            bd_time = datetime.now(BD_TZ).strftime("%I:%M:%S %p BD")
+
+        prem_k = f"${prem/1e6:.2f}M" if prem >= 1e6 else f"${round(prem/1e3)}k"
+        msg = (
+            f"🐋 <b>GOLD WHALE ALERT — INSTITUTIONAL FLOW</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"💰 <b>Premium:</b> ${prem:,.0f} ({prem_k})\n"
+            f"⚡ <b>Action:</b> {action}\n"
+            f"📌 <b>Contract:</b> {symbol} | <b>Size:</b> {size} Lots\n"
+            f"🏁 <b>Option Strike (CME):</b> ${strike:.2f}\n"
+            f"{spot_equiv_line}"
+            f"{gap_line}"
+            f"📊 <b>Flow Sentiment:</b> <b>{sentiment}</b>\n"
+            f"⏰ <b>Execution:</b> {bd_time}\n"
+            f"━━━━━━━━━━━━━━\n<i>Whale Radar (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            if res.get("ok"):
+                sent_ids.append(tid)
+                auto_state["sent_whale_ids"] = sent_ids[-200:]
+                auto_state["last_whale_at"] = bd_time
+                save_state()
 
 def check_and_manage_trade(price: float):
     with state_lock:
@@ -344,34 +441,53 @@ def try_open_signal(price: float, bias: str, bull: float, bear: float):
 
 def auto_signal_loop():
     last_otl_fetch = 0
+    last_cme_fetch = 0
     cached_bias, cached_bull, cached_bear = "NEUTRAL", 0.0, 0.0
+    cached_cme = None
+
     while True:
         try:
             with state_lock:
                 enabled = auto_state["enabled"]
                 has_trade = auto_state["active_trade"] is not None
 
-            if enabled:
-                gp = get_gold_price()
-                price = gp.get("price")
-                if price:
-                    price = float(price)
-                    with state_lock:
-                        auto_state["last_price"] = price
-                        auto_state["last_check"] = time.strftime("%H:%M:%S UTC", time.gmtime())
-                        auto_state["last_error"] = ""
+            gp = get_gold_price()
+            price = gp.get("price")
+            if price:
+                price = float(price)
+                with state_lock:
+                    auto_state["last_price"] = price
+                    auto_state["last_check"] = time.strftime("%H:%M:%S UTC", time.gmtime())
+                    auto_state["last_error"] = ""
 
-                    if has_trade:
-                        # Trade active thakle OTL call na kore instant price check
-                        check_and_manage_trade(price)
-                    else:
-                        now = time.time()
-                        if now - last_otl_fetch >= 25:
-                            cached_bias, cached_bull, cached_bear = get_otl_bias()
-                            last_otl_fetch = now
-                            with state_lock:
-                                auto_state["last_bias"] = cached_bias
-                        try_open_signal(price, cached_bias, cached_bull, cached_bear)
+                # Fast trade management (every 3s)
+                if enabled and has_trade:
+                    check_and_manage_trade(price)
+
+                now = time.time()
+                # Cache CME Futures price (every 60s)
+                if now - last_cme_fetch >= 60:
+                    cme_res = get_cme_gold()
+                    if cme_res.get("ok"):
+                        cached_cme = float(cme_res["price"])
+                        with state_lock:
+                            auto_state["last_cme"] = cached_cme
+                    last_cme_fetch = now
+
+                # Fetch OTL (every 25s) for Whale Alerts + Signal Bias
+                if now - last_otl_fetch >= 25:
+                    otl_res = get_otl_bubbles()
+                    last_otl_fetch = now
+                    if otl_res.get("ok") and isinstance(otl_res.get("trades"), list):
+                        trades = otl_res["trades"]
+                        cached_bias, cached_bull, cached_bear = calc_bias_from_trades(trades)
+                        with state_lock:
+                            auto_state["last_bias"] = cached_bias
+                        process_whale_alerts(trades, price, cached_cme)
+
+                # Open new auto signal only when no trade is active
+                if enabled and not has_trade:
+                    try_open_signal(price, cached_bias, cached_bull, cached_bear)
         except Exception as e:
             with state_lock:
                 auto_state["last_error"] = str(e)
@@ -387,7 +503,10 @@ def start_auto_engine():
 @app.get("/api/auto-status")
 def get_auto_status():
     with state_lock:
-        return auto_state
+        return {
+            **auto_state,
+            "sent_whales_count": len(auto_state.get("sent_whale_ids", []))
+        }
 
 @app.post("/api/auto-toggle")
 def toggle_auto_signal():
@@ -403,8 +522,9 @@ def reset_auto_trade():
         auto_state["last_closed_at"] = 0
         save_state()
         return {"ok": True, "message": "Active trade cleared."}
-# ==================================================================
+# ========================================================================
 
 @app.get("/")
 def dashboard():
     return FileResponse("index.html")
+    
