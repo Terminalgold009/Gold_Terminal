@@ -40,6 +40,19 @@ def get_gold_price():
         except Exception as e:
             return {"error": str(e)}
 
+@app.get("/api/cme-gold")
+def get_cme_gold():
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=1m&range=1d"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        r = requests.get(url, headers=headers, timeout=8)
+        meta = r.json()["chart"]["result"][0]["meta"]
+        price = float(meta["regularMarketPrice"])
+        prev_close = float(meta.get("chartPreviousClose", price))
+        return {"ok": True, "price": price, "prev_close": prev_close, "symbol": "GC=F"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
 @app.get("/api/otl-bubbles")
 def get_otl_bubbles():
     if not OTL_COOKIE:
