@@ -585,4 +585,119 @@
     visibleTrades.sort((a, b) => (Number(b.premium) || 0) - (Number(a.premium) || 0)).forEach(t => {
       const ts = new Date(t.timestamp).getTime();
       const pr = parseFloat(t.underlying_price);
-      const x
+      const x = padL + ((ts - firstT) / Math.max(lastT - firstT, 1)) * plotW;
+      const y = toY(pr);
+      const prem = Number(t.premium) || 0;
+      const r = bubbleRadius(prem);
+      const c = classify(t);
+
+      ctx.save();
+      ctx.shadowColor = c.glow;
+      ctx.shadowBlur = prem >= 400000 ? 12 : 6;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = c.fill;
+      ctx.fill();
+      ctx.lineWidth = prem >= 400000 ? 2.6 : 1.9;
+      ctx.strokeStyle = c.col;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      plottedBubbles.push({ x, y, r, trade: t, code: c.code, col: c.col });
+    });
+
+    // Crisp Pill Labels (no overlap)
+    const usedBoxes = [];
+    plottedBubbles.slice(0, 18).forEach(b => {
+      const prem = Number(b.trade.premium) || 0;
+      const txt = `${b.code} ${fmtP(prem)}`;
+      ctx.font = 'bold 10px Consolas, monospace';
+      const w = ctx.measureText(txt).width + 10;
+      const ly = Math.max(padT + 12, b.y - b.r - 10);
+      const box = { x1: b.x - w / 2, x2: b.x + w / 2, y1: ly - 9, y2: ly + 9 };
+      if (usedBoxes.some(u => !(box.x2 < u.x1 || box.x1 > u.x2 || box.y2 < u.y1 || box.y1 > u.y2))) return;
+      usedBoxes.push(box);
+      drawPill(ctx, txt, b.x, ly, 'rgba(4,7,14,0.92)', b.col, b.col, 'center');
+    });
+
+    // Nearest key levels indicator pill (top-left)
+    if (showLevels) {
+      const above = KEY_LEVELS.filter(k => !k.isSpot && k.price > maxP).sort((a, b) => a.price - b.price)[0];
+      const below = KEY_LEVELS.filter(k => !k.isSpot && k.price < minP).sort((a, b) => b.price - a.price)[0];
+      let note = '';
+      if (above) note += `▲ Next Above: ${above.short} $${above.price.toFixed(0)}   `;
+      if (below) note += `▼ Next Below: ${below.short} $${below.price.toFixed(0)}`;
+      if (note) {
+        drawPill(ctx, note.trim(), padL + 8, padT + 6, 'rgba(11,17,32,0.92)', '#334155', '#e2e8f0', 'left');
+      }
+    }
+
+    // Bottom Time Axis
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 10px Consolas, monospace';
+    for (let i = 0; i <= 5; i++) {
+      const idx = Math.min(candles.length - 1, Math.floor((candles.length - 1) * (i / 5)));
+      const dt = new Date(candles[idx].time);
+      ctx.fillText(dt.toISOString().substr(11, 5), Math.max(4, toX(idx) - 14), H - 8);
+    }
+  }
+
+  const cv = document.getElementById('chartCanvas');
+  const tt = document.getElementById('tt');
+  cv.addEventListener('mousemove', e => {
+    const rect = cv.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const hit = [...plottedBubbles].reverse().find(b => Math.hypot(mx - b.x, my - b.y) <= b.r + 5);
+    if (hit) {
+      const t = hit.trade;
+      tt.style.display = 'block';
+      tt.style.left = (e.clientX + 14) + 'px';
+      tt.style.top = (e.clientY + 14) + 'px';
+      tt.innerHTML = `<b style="color:${hit.col};font-size:12px">${hit.code} · ${t.symbol || 'GC'}</b> (${t.contract_type || ''})<br>
+        Premium: <b>${fmtP(Number(t.premium) || 0)}</b> | Lots: <b>${t.size || '-'}</b><br>
+        Strike: <b>$${parseFloat(t.strike || 0).toFixed(0)}</b> | Ref: <b>$${parseFloat(t.underlying_price || 0).toFixed(2)}</b><br>
+        ${(t.timestamp || '').replace('T', ' ').substr(0, 19)} UTC`;
+    } else tt.style.display = 'none';
+  });
+  cv.addEventListener('mouseleave', () => tt.style.display = 'none');
+
+  async function sendSig(side) {
+    const st = document.getElementById('sigStatus');
+    st.textContent = 'Sending...';
+    try {
+      const r = await fetch('/api/send-signal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          side,
+          entry: document.getElementById('entry').value.trim(),
+          sl: document.getElementById('sl').value.trim(),
+          tp1: document.getElementById('tp1').value.trim(),
+          tp2: document.getElementById('tp2').value.trim(),
+          note: document.getElementById('note').value.trim()
+        })
+      });
+      const d = await r.json();
+      st.textContent = d.ok ? '✅ Channel-e pathano hoyeche!' : '❌ ' + (d.error || d.description);
+    } catch (e) {
+      st.textContent = '❌ Network error';
+    }
+  }
+
+  renderLadder();
+  tickClock();
+  loadKlines();
+  updateSpotOffset();
+  loadOTL();
+  setInterval(tickClock, 1000);
+  setInterval(updateSpotOffset, 5000);
+  setInterval(loadOTL, 20000);
+  window.addEventListener('resize', scheduleDraw);
+</script>
+</body>
+</html>
