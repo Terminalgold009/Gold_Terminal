@@ -22,6 +22,7 @@
   .sub { font-size: 11px; color: #94a3b8; display: flex; align-items: center; gap: 8px; margin-top: 2px; flex-wrap: wrap; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; display: inline-block; }
   .dot.err { background: #ef4444; }
+  .dot.ws { background: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
   .hdr-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .btn {
     border: 1px solid #334155; background: #111827; color: #e2e8f0; padding: 7px 12px;
@@ -100,9 +101,9 @@
     <div class="brand">
       <div class="logo">↗</div>
       <div>
-        <div class="title">GOLD TERMINAL // LIVE M1 CANDLES &amp; BOLD OTL FLOW</div>
+        <div class="title">GOLD TERMINAL // REAL-TIME WS CANDLES &amp; OTL FLOW</div>
         <div class="sub mono">
-          <span><span class="dot" id="candleDot"></span> <span id="candleText">Loading M1...</span></span>
+          <span><span class="dot ws" id="candleDot"></span> <span id="candleText">Connecting WS...</span></span>
           <span>•</span>
           <span><span class="dot" id="syncDot"></span> <span id="syncText">Connecting OTL...</span></span>
           <span>•</span>
@@ -124,7 +125,7 @@
       <div class="card">
         <div class="kpi-label">Spot Gold (Live)</div>
         <div class="kpi-val gold mono" id="kpiSpot">$---.--</div>
-        <div class="kpi-sub mono" id="kpiRange">M1 High/Low: loading...</div>
+        <div class="kpi-sub mono" id="kpiRange">Range: loading...</div>
       </div>
       <div class="card">
         <div class="kpi-label">CME / GC Futures</div>
@@ -151,7 +152,7 @@
     <div class="main-grid">
       <div class="card">
         <div class="chart-head">
-          <h2>LIVE M1 CANDLES + BOLD OTL BUBBLES + KEY LEVELS</h2>
+          <h2>LIVE M1/M5 CANDLES (WEBSOCKET) + PROPORTIONAL OTL BUBBLES</h2>
           <div class="controls mono">
             <select id="tfSelect" onchange="loadKlines()">
               <option value="1m" selected>M1 (1m)</option>
@@ -180,13 +181,11 @@
         <div class="legend mono">
           <span style="color:#22c55e">▮ Bull</span>
           <span style="color:#ef4444">▮ Bear</span>
-          <span style="color:#38bdf8">● LC (Bull Call)</span>
-          <span style="color:#00e676">● SP (Bull Put)</span>
-          <span style="color:#ff9100">● LP (Bear Put)</span>
-          <span style="color:#ff3d57">● SC (Bear Call)</span>
-          <span style="color:#f43f5e">━ Gamma Flip</span>
-          <span style="color:#38bdf8">━ POC / Max Pain</span>
-          <span style="color:#a855f7">━ VAH / VAL</span>
+          <span style="color:#38bdf8">● LC</span>
+          <span style="color:#00e676">● SP</span>
+          <span style="color:#ff9100">● LP</span>
+          <span style="color:#ff3d57">● SC</span>
+          <span style="color:#94a3b8">(Scale: $100k small · $500k med · $1M+ whale)</span>
         </div>
         <div class="chart-box">
           <canvas id="chartCanvas"></canvas>
@@ -223,10 +222,12 @@
   const GAMMA_FLIP = 3679.50;
   let liveSpot = null;
   let rawCandles = [];
-  let priceOffset = 0; // Syncs PAXGUSDT candles to live XAU/USD Spot
+  let priceOffset = 0;
   let rawTrades = [];
   let plottedBubbles = [];
   let showLevels = true;
+  let klineWS = null;
+  let drawPending = false;
 
   const KEY_LEVELS = [
     { label: 'Implied Ask Wall', short: 'ASK WALL', price: 3800.00, cls: 'wall-ask', color: '#ef4444', dash: [6, 4] },
@@ -234,7 +235,7 @@
     { label: '1D Expected Move Max', short: 'EM MAX', price: 3739.98, cls: '', color: '#94a3b8', dash: [3, 4] },
     { label: 'Max Pain / POC / Vanna', short: 'POC / MAX PAIN', price: 3700.00, cls: 'poc', color: '#38bdf8', dash: [7, 3] },
     { label: 'Gamma Flip', short: 'GAMMA FLIP', price: 3679.50, cls: 'flip', color: '#f43f5e', dash: [] },
-    { label: 'Spot Gold (Live)', short: 'SPOT', price: 3681.36, cls: 'spot', color: '#f59e0b', dash: [3, 3], isSpot: true },
+    { label: 'Spot Gold (Live)', short: 'SPOT', price: 3687.04, cls: 'spot', color: '#f59e0b', dash: [3, 3], isSpot: true },
     { label: 'GEX Lower', short: 'GEX LOW', price: 3650.00, cls: '', color: '#fb923c', dash: [4, 4] },
     { label: 'VAL (1DTE)', short: 'VAL 1DTE', price: 3640.00, cls: 'va', color: '#a855f7', dash: [5, 4] },
     { label: 'GEX Main', short: 'GEX MAIN', price: 3635.00, cls: '', color: '#facc15', dash: [6, 4] },
@@ -242,12 +243,21 @@
     { label: 'Implied Bid Wall / Charm', short: 'BID WALL', price: 3600.00, cls: 'wall-bid', color: '#22c55e', dash: [6, 4] }
   ];
 
+  function scheduleDraw() {
+    if (drawPending) return;
+    drawPending = true;
+    requestAnimationFrame(() => {
+      drawPending = false;
+      draw();
+    });
+  }
+
   function toggleLevels() {
     showLevels = !showLevels;
     const btn = document.getElementById('levelsToggleBtn');
     btn.textContent = showLevels ? 'Levels: ON' : 'Levels: OFF';
     btn.classList.toggle('active', showLevels);
-    draw();
+    scheduleDraw();
   }
 
   function renderLadder() {
@@ -261,10 +271,10 @@
   function classify(t) {
     const isCall = (t.instrument_class || '').toUpperCase() === 'C';
     const isLong = (t.side || '').toUpperCase() === 'LONG';
-    if (isLong && isCall) return { code: 'LC', col: '#38bdf8', fill: 'rgba(56,189,248,0.42)', glow: 'rgba(56,189,248,0.8)', bull: true };
-    if (!isLong && !isCall) return { code: 'SP', col: '#00e676', fill: 'rgba(0,230,118,0.40)', glow: 'rgba(0,230,118,0.8)', bull: true };
-    if (isLong && !isCall) return { code: 'LP', col: '#ff9100', fill: 'rgba(255,145,0,0.44)', glow: 'rgba(255,145,0,0.8)', bull: false };
-    return { code: 'SC', col: '#ff3d57', fill: 'rgba(255,61,87,0.44)', glow: 'rgba(255,61,87,0.8)', bull: false };
+    if (isLong && isCall) return { code: 'LC', col: '#38bdf8', fill: 'rgba(56,189,248,0.40)', glow: 'rgba(56,189,248,0.75)', bull: true };
+    if (!isLong && !isCall) return { code: 'SP', col: '#00e676', fill: 'rgba(0,230,118,0.38)', glow: 'rgba(0,230,118,0.75)', bull: true };
+    if (isLong && !isCall) return { code: 'LP', col: '#ff9100', fill: 'rgba(255,145,0,0.42)', glow: 'rgba(255,145,0,0.75)', bull: false };
+    return { code: 'SC', col: '#ff3d57', fill: 'rgba(255,61,87,0.42)', glow: 'rgba(255,61,87,0.75)', bull: false };
   }
 
   function fmtP(v) {
@@ -292,13 +302,64 @@
     }));
   }
 
-  function recomputeOffset() {
-    if (liveSpot !== null && rawCandles.length) {
-      const rawLast = rawCandles[rawCandles.length - 1].close;
-      priceOffset = liveSpot - rawLast;
-      document.getElementById('offsetInfo').textContent =
-        `Spot-Synced (${priceOffset >= 0 ? '+' : ''}${priceOffset.toFixed(2)})`;
+  function updateKPIPriceDisplay(syncedPrice) {
+    document.getElementById('kpiSpot').textContent = '$' + syncedPrice.toFixed(2);
+    const dist = syncedPrice - GAMMA_FLIP;
+    document.getElementById('kpiFlipDist').textContent = `Dist: ${dist >= 0 ? '+' : ''}$${dist.toFixed(2)} | Transition`;
+    KEY_LEVELS.find(k => k.isSpot).price = syncedPrice;
+  }
+
+  function connectWS(tf) {
+    if (klineWS) {
+      klineWS.onclose = null;
+      klineWS.close();
+      klineWS = null;
     }
+    const dot = document.getElementById('candleDot');
+    const txt = document.getElementById('candleText');
+    const ws = new WebSocket(`wss://stream.binance.com:9443/ws/paxgusdt@kline_${tf}`);
+    klineWS = ws;
+
+    ws.onopen = () => {
+      dot.className = 'dot ws';
+      txt.textContent = `REAL-TIME ${tf.toUpperCase()} (WS)`;
+    };
+
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (!msg.k || !rawCandles.length) return;
+        const k = msg.k;
+        const tick = {
+          time: k.t,
+          open: parseFloat(k.o),
+          high: parseFloat(k.h),
+          low: parseFloat(k.l),
+          close: parseFloat(k.c)
+        };
+        const last = rawCandles[rawCandles.length - 1];
+        if (tick.time === last.time) {
+          rawCandles[rawCandles.length - 1] = tick;
+        } else if (tick.time > last.time) {
+          rawCandles.push(tick);
+          if (rawCandles.length > 90) rawCandles.shift();
+        }
+        const syncedPrice = tick.close + priceOffset;
+        updateKPIPriceDisplay(syncedPrice);
+        scheduleDraw();
+      } catch (e) {}
+    };
+
+    ws.onerror = () => {
+      dot.className = 'dot err';
+      txt.textContent = `WS Reconnecting...`;
+    };
+
+    ws.onclose = () => {
+      if (document.getElementById('tfSelect').value === tf) {
+        setTimeout(() => connectWS(tf), 2000);
+      }
+    };
   }
 
   async function loadKlines() {
@@ -316,32 +377,37 @@
         low: parseFloat(k[3]),
         close: parseFloat(k[4])
       }));
-      recomputeOffset();
+      if (liveSpot !== null) {
+        priceOffset = liveSpot - rawCandles[rawCandles.length - 1].close;
+        document.getElementById('offsetInfo').textContent =
+          `Spot-Synced (${priceOffset >= 0 ? '+' : ''}${priceOffset.toFixed(2)})`;
+      }
       const synced = getSyncedCandles();
       const hi = Math.max(...synced.map(c => c.high));
       const lo = Math.min(...synced.map(c => c.low));
       document.getElementById('kpiRange').textContent = `${tf.toUpperCase()} Range: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
-      dot.classList.remove('err');
-      txt.textContent = `LIVE ${tf.toUpperCase()} CANDLES`;
-      draw();
+      scheduleDraw();
+      connectWS(tf);
     } catch (e) {
-      dot.classList.add('err');
+      dot.className = 'dot err';
       txt.textContent = 'Candle Feed Error';
     }
   }
 
-  async function updateSpot() {
+  async function updateSpotOffset() {
     try {
       const r = await fetch('/api/gold-price');
       const d = await r.json();
       if (d.price) {
         liveSpot = Number(d.price);
-        document.getElementById('kpiSpot').textContent = '$' + liveSpot.toFixed(2);
-        const dist = liveSpot - GAMMA_FLIP;
-        document.getElementById('kpiFlipDist').textContent = `Dist: ${dist >= 0 ? '+' : ''}$${dist.toFixed(2)} | Transition`;
-        recomputeOffset();
+        if (rawCandles.length) {
+          priceOffset = liveSpot - rawCandles[rawCandles.length - 1].close;
+          document.getElementById('offsetInfo').textContent =
+            `Spot-Synced (${priceOffset >= 0 ? '+' : ''}${priceOffset.toFixed(2)})`;
+        }
+        updateKPIPriceDisplay(liveSpot);
         renderLadder();
-        draw();
+        scheduleDraw();
       }
     } catch (e) {}
   }
@@ -361,7 +427,7 @@
       rawTrades = Array.isArray(d.trades) ? d.trades : [];
       txt.textContent = `LIVE OTL • ${rawTrades.length} Trades`;
       updateFlowKPI();
-      draw();
+      scheduleDraw();
     } catch (e) {
       dot.classList.add('err');
       txt.textContent = 'OTL Offline';
@@ -380,7 +446,7 @@
 
   function drawPill(ctx, text, x, y, bg, border, textColor, align = 'left') {
     ctx.font = 'bold 10px Consolas, monospace';
-    const padX = 6, h = 16;
+    const padX = 6, h = 15;
     const w = ctx.measureText(text).width + padX * 2;
     const rx = align === 'center' ? x - w / 2 : (align === 'right' ? x - w : x);
     const ry = y - h / 2;
@@ -394,6 +460,13 @@
     ctx.fillStyle = textColor;
     ctx.textAlign = 'left';
     ctx.fillText(text, rx + padX, y + 3.5);
+  }
+
+  // Fixed institutional dollar scale: small orders stay small, whales look big
+  function bubbleRadius(prem) {
+    const BENCHMARK = 1000000; // $1M whale benchmark
+    const r = Math.sqrt(Math.max(prem, 0) / BENCHMARK) * 26;
+    return Math.max(5.5, Math.min(26, r));
   }
 
   function draw() {
@@ -414,7 +487,7 @@
     if (!candles.length) {
       ctx.fillStyle = '#64748b';
       ctx.font = '13px Consolas, monospace';
-      ctx.fillText('LOADING LIVE M1 CANDLESTICKS...', 24, H / 2);
+      ctx.fillText('LOADING REAL-TIME CANDLESTICKS...', 24, H / 2);
       return;
     }
 
@@ -445,20 +518,19 @@
       ctx.fillText('$' + val.toFixed(2), W - padR + 6, y + 3.5);
     }
 
-    // Draw Key Levels clearly across the chart
+    // Draw Key Levels cleanly (labels tucked neatly on right side)
     if (showLevels) {
       KEY_LEVELS.forEach(lvl => {
-        if (lvl.isSpot) return;
-        if (lvl.price < minP || lvl.price > maxP) return;
+        if (lvl.isSpot || lvl.price < minP || lvl.price > maxP) return;
         const y = toY(lvl.price);
         ctx.save();
         ctx.setLineDash(lvl.dash);
         ctx.strokeStyle = lvl.color;
-        ctx.lineWidth = lvl.short === 'GAMMA FLIP' ? 2.2 : 1.5;
-        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = lvl.short === 'GAMMA FLIP' ? 2.0 : 1.4;
+        ctx.globalAlpha = 0.85;
         ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
         ctx.restore();
-        drawPill(ctx, `${lvl.short} $${lvl.price.toFixed(0)}`, padL + 8, y - 9, 'rgba(4,7,14,0.92)', lvl.color, lvl.color, 'left');
+        drawPill(ctx, `${lvl.short} $${lvl.price.toFixed(0)}`, W - padR - 6, y - 9, 'rgba(4,7,14,0.88)', lvl.color, lvl.color, 'right');
       });
     }
 
@@ -491,7 +563,7 @@
     ctx.restore();
     drawPill(ctx, `$${curPrice.toFixed(2)}`, W - padR + 2, sy, '#f59e0b', '#f59e0b', '#060a12', 'left');
 
-    // Bold, Glowing OTL Bubbles Overlaid on Visible Candles
+    // Proportional Bold OTL Bubbles
     const ff = document.getElementById('flowFilter').value;
     const ef = document.getElementById('expFilter').value;
     const minPrem = Number(document.getElementById('minPrem').value) || 0;
@@ -510,125 +582,7 @@
              !isNaN(pr) && pr >= minP && pr <= maxP;
     });
 
-    const maxPrem = Math.max(...visibleTrades.map(t => Number(t.premium) || 1), 150000);
     visibleTrades.sort((a, b) => (Number(b.premium) || 0) - (Number(a.premium) || 0)).forEach(t => {
       const ts = new Date(t.timestamp).getTime();
       const pr = parseFloat(t.underlying_price);
-      const x = padL + ((ts - firstT) / Math.max(lastT - firstT, 1)) * plotW;
-      const y = toY(pr);
-      const prem = Number(t.premium) || 0;
-      const r = Math.max(8, Math.min(28, Math.sqrt(prem / maxPrem) * 28));
-      const c = classify(t);
-
-      ctx.save();
-      ctx.shadowColor = c.glow;
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = c.fill;
-      ctx.fill();
-      ctx.lineWidth = 2.6;
-      ctx.strokeStyle = c.col;
-      ctx.stroke();
-      ctx.restore();
-
-      // Inner dot for exact trade coordinate
-      ctx.beginPath();
-      ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-
-      plottedBubbles.push({ x, y, r, trade: t, code: c.code, col: c.col });
-    });
-
-    // Bold Pill Labels for Top Bubbles (no overlap clutter)
-    const usedBoxes = [];
-    plottedBubbles.slice(0, 18).forEach(b => {
-      const prem = Number(b.trade.premium) || 0;
-      const txt = `${b.code} ${fmtP(prem)}`;
-      ctx.font = 'bold 10px Consolas, monospace';
-      const w = ctx.measureText(txt).width + 10;
-      const ly = Math.max(padT + 12, b.y - b.r - 10);
-      const box = { x1: b.x - w / 2, x2: b.x + w / 2, y1: ly - 9, y2: ly + 9 };
-      if (usedBoxes.some(u => !(box.x2 < u.x1 || box.x1 > u.x2 || box.y2 < u.y1 || box.y1 > u.y2))) return;
-      usedBoxes.push(box);
-      drawPill(ctx, txt, b.x, ly, 'rgba(4,7,14,0.95)', b.col, b.col, 'center');
-    });
-
-    // Nearest key levels indicator pill (top-left if levels outside visible zoom)
-    if (showLevels) {
-      const above = KEY_LEVELS.filter(k => !k.isSpot && k.price > maxP).sort((a, b) => a.price - b.price)[0];
-      const below = KEY_LEVELS.filter(k => !k.isSpot && k.price < minP).sort((a, b) => b.price - a.price)[0];
-      let note = '';
-      if (above) note += `▲ Next Above: ${above.short} $${above.price.toFixed(0)}   `;
-      if (below) note += `▼ Next Below: ${below.short} $${below.price.toFixed(0)}`;
-      if (note) {
-        drawPill(ctx, note.trim(), padL + 8, padT + 6, 'rgba(11,17,32,0.92)', '#334155', '#e2e8f0', 'left');
-      }
-    }
-
-    // Bottom Time Axis
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 10px Consolas, monospace';
-    for (let i = 0; i <= 5; i++) {
-      const idx = Math.min(candles.length - 1, Math.floor((candles.length - 1) * (i / 5)));
-      const dt = new Date(candles[idx].time);
-      ctx.fillText(dt.toISOString().substr(11, 5), Math.max(4, toX(idx) - 14), H - 8);
-    }
-  }
-
-  const cv = document.getElementById('chartCanvas');
-  const tt = document.getElementById('tt');
-  cv.addEventListener('mousemove', e => {
-    const rect = cv.getBoundingClientRect();
-    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    const hit = [...plottedBubbles].reverse().find(b => Math.hypot(mx - b.x, my - b.y) <= b.r + 5);
-    if (hit) {
-      const t = hit.trade;
-      tt.style.display = 'block';
-      tt.style.left = (e.clientX + 14) + 'px';
-      tt.style.top = (e.clientY + 14) + 'px';
-      tt.innerHTML = `<b style="color:${hit.col};font-size:12px">${hit.code} · ${t.symbol || 'GC'}</b> (${t.contract_type || ''})<br>
-        Premium: <b>${fmtP(Number(t.premium) || 0)}</b> | Lots: <b>${t.size || '-'}</b><br>
-        Strike: <b>$${parseFloat(t.strike || 0).toFixed(0)}</b> | Ref: <b>$${parseFloat(t.underlying_price || 0).toFixed(2)}</b><br>
-        ${(t.timestamp || '').replace('T', ' ').substr(0, 19)} UTC`;
-    } else tt.style.display = 'none';
-  });
-  cv.addEventListener('mouseleave', () => tt.style.display = 'none');
-
-  async function sendSig(side) {
-    const st = document.getElementById('sigStatus');
-    st.textContent = 'Sending...';
-    try {
-      const r = await fetch('/api/send-signal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          side,
-          entry: document.getElementById('entry').value.trim(),
-          sl: document.getElementById('sl').value.trim(),
-          tp1: document.getElementById('tp1').value.trim(),
-          tp2: document.getElementById('tp2').value.trim(),
-          note: document.getElementById('note').value.trim()
-        })
-      });
-      const d = await r.json();
-      st.textContent = d.ok ? '✅ Channel-e pathano hoyeche!' : '❌ ' + (d.error || d.description);
-    } catch (e) {
-      st.textContent = '❌ Network error';
-    }
-  }
-
-  renderLadder();
-  tickClock();
-  loadKlines();
-  updateSpot();
-  loadOTL();
-  setInterval(tickClock, 1000);
-  setInterval(loadKlines, 3000);
-  setInterval(updateSpot, 3000);
-  setInterval(loadOTL, 20000);
-  window.addEventListener('resize', draw);
-</script>
-</body>
-</html>
+      const x
