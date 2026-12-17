@@ -7,11 +7,11 @@ from pydantic import BaseModel
 app = FastAPI(title="Gold Opt wDTE Live Server")
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")  # e.g. @yourchannel or -100xxxxxxxxxx
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")   # optional security token
+CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 
 class Signal(BaseModel):
-    side: str        # BUY or SELL
+    side: str
     entry: str
     sl: str
     tp1: str
@@ -33,17 +33,16 @@ def send_telegram_message(text: str):
 @app.get("/api/gold-price")
 def get_gold_price():
     try:
-        # Binance public API (PAXGUSDT tracks spot gold closely)
-        r = requests.get("https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT", timeout=5)
+        r = requests.get("https://api.gold-api.com/price/XAU", timeout=5)
         data = r.json()
-        return {
-            "price": float(data["lastPrice"]),
-            "high": float(data["highPrice"]),
-            "low": float(data["lowPrice"]),
-            "change_pct": float(data["priceChangePercent"])
-        }
-    except Exception as e:
-        return {"error": str(e)}
+        return {"price": float(data["price"])}
+    except Exception:
+        try:
+            r = requests.get("https://api.coinbase.com/v2/prices/PAXG-USD/spot", timeout=5)
+            data = r.json()
+            return {"price": float(data["data"]["amount"])}
+        except Exception as e:
+            return {"error": str(e)}
 
 @app.post("/api/send-signal")
 def send_signal(sig: Signal):
@@ -87,23 +86,23 @@ def dashboard():
 <title>Gold Opt wDTE Live Terminal</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-  body { background: #0b0e14; color: #e2e8f0; padding: 14px; }
-  .topbar { display: flex; justify-content: space-between; align-items: center; background: #131823; padding: 12px 18px; border-radius: 10px; border: 1px solid #1e293b; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
-  .brand { font-size: 18px; font-weight: 700; color: #f59e0b; }
-  .price-box { font-size: 20px; font-weight: 700; color: #22c55e; }
-  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+  body { background: #0b0e14; color: #e2e8f0; padding: 12px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; background: #131823; padding: 10px 16px; border-radius: 10px; border: 1px solid #1e293b; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
+  .brand { font-size: 16px; font-weight: 700; color: #f59e0b; }
+  .price-box { font-size: 18px; font-weight: 700; color: #22c55e; }
+  .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(290px, 1fr); gap: 12px; }
   @media(max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: #131823; border: 1px solid #1e293b; border-radius: 10px; padding: 14px; }
-  .card h3 { font-size: 14px; color: #94a3b8; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
-  iframe { width: 100%; height: 480px; border: none; border-radius: 8px; }
-  label { display: block; font-size: 12px; color: #94a3b8; margin-top: 10px; margin-bottom: 4px; }
-  input, select { width: 100%; padding: 9px 10px; background: #0b0e14; border: 1px solid #334155; border-radius: 6px; color: #f8fafc; font-size: 14px; }
-  .btn-row { display: flex; gap: 10px; margin-top: 14px; }
-  button { flex: 1; padding: 11px; border: none; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 14px; }
+  .card { background: #131823; border: 1px solid #1e293b; border-radius: 10px; padding: 12px; min-width: 0; }
+  .card h3 { font-size: 13px; color: #94a3b8; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+  iframe { width: 100%; height: 470px; border: none; border-radius: 8px; }
+  label { display: block; font-size: 12px; color: #94a3b8; margin-top: 8px; margin-bottom: 4px; }
+  input { width: 100%; padding: 8px 10px; background: #0b0e14; border: 1px solid #334155; border-radius: 6px; color: #f8fafc; font-size: 13px; }
+  .btn-row { display: flex; gap: 8px; margin-top: 12px; }
+  button { flex: 1; padding: 10px 8px; border: none; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; }
   .btn-buy { background: #16a34a; color: #fff; }
   .btn-sell { background: #dc2626; color: #fff; }
-  #status { margin-top: 12px; font-size: 13px; color: #cbd5e1; }
-  .clock { font-size: 13px; color: #94a3b8; }
+  #status { margin-top: 10px; font-size: 13px; color: #cbd5e1; }
+  .clock { font-size: 12px; color: #94a3b8; }
 </style>
 </head>
 <body>
@@ -151,9 +150,7 @@ def dashboard():
       const d = await r.json();
       if (d.price) {
         document.getElementById('livePrice').textContent = d.price.toFixed(2);
-        const chg = document.getElementById('chg');
-        chg.textContent = `(${d.change_pct >= 0 ? '+' : ''}${d.change_pct.toFixed(2)}%)`;
-        chg.style.color = d.change_pct >= 0 ? '#22c55e' : '#ef4444';
+        document.getElementById('chg').textContent = '';
       }
     } catch (e) {}
   }
