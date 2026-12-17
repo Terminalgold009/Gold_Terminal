@@ -127,10 +127,10 @@
         <div class="kpi-val gold mono" id="kpiSpot">$---.--</div>
         <div class="kpi-sub mono" id="kpiRange">Range: loading...</div>
       </div>
-      <div class="card">
-        <div class="kpi-label">CME / GC Futures</div>
-        <div class="kpi-val blue mono">$3,677.80</div>
-        <div class="kpi-sub mono">Avg Gap: $19.05 | Last: $19.73</div>
+    <div class="card">
+        <div class="kpi-label">CME / GC Futures (Delayed)</div>
+        <div class="kpi-val blue mono" id="kpiCme">$---.--</div>
+        <div class="kpi-sub mono" id="kpiCmeSub">Basis / Gap: loading...</div>
       </div>
       <div class="card">
         <div class="kpi-label">Live OTL Flow</div>
@@ -412,6 +412,31 @@
     } catch (e) {}
   }
 
+ let cmePrice = null;
+
+  async function loadCME() {
+    try {
+      const r = await fetch('/api/cme-gold');
+      const d = await r.json();
+      if (d.ok && d.price) {
+        cmePrice = Number(d.price);
+        document.getElementById('kpiCme').textContent = '$' + cmePrice.toFixed(2);
+        updateBasis();
+      } else {
+        document.getElementById('kpiCmeSub').textContent = 'CME Err: ' + (d.error || 'unavailable');
+      }
+    } catch (e) {
+      document.getElementById('kpiCmeSub').textContent = 'CME Offline';
+    }
+  }
+
+  function updateBasis() {
+    if (cmePrice !== null && liveSpot !== null) {
+      const gap = cmePrice - liveSpot;
+      document.getElementById('kpiCmeSub').textContent =
+        `Gap (GC - Spot): ${gap >= 0 ? '+' : ''}$${gap.toFixed(2)} | GC=F`;
+    }
+  }
   async function loadOTL() {
     const dot = document.getElementById('syncDot');
     const txt = document.getElementById('syncText');
@@ -697,6 +722,8 @@
   setInterval(tickClock, 1000);
   setInterval(updateSpotOffset, 5000);
   setInterval(loadOTL, 20000);
+ loadCME();
+  setInterval(loadCME, 60000);
   window.addEventListener('resize', scheduleDraw);
 </script>
 </body>
