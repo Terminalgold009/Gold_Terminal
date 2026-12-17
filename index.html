@@ -1,834 +1,538 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GOLD TERMINAL // OPTIONS &amp; ORDERFLOW</title>
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Chart.js CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-  <!-- PapaParse CDN for live CSV parsing -->
-  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <style>
-    :root {
-      --bg: #0b0f17;
-      --card: #121826;
-      --card-hover: #172033;
-      --border: #1e293b;
-      --gold: #f5b942;
-      --emerald: #10b981;
-      --rose: #f43f5e;
-      --cyan: #38bdf8;
-    }
-    * { box-sizing: border-box; }
-    body {
-      background-color: var(--bg);
-      color: #e2e8f0;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      margin: 0;
-      min-height: 100vh;
-    }
-    .font-mono-num {
-      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-      font-variant-numeric: tabular-nums;
-    }
-    .terminal-card {
-      background-color: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 0.75rem;
-      box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
-    }
-    .badge-pulse {
-      animation: pulseGlow 2.2s infinite ease-in-out;
-    }
-    @keyframes pulseGlow {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.55; }
-    }
-    /* Custom subtle scrollbars */
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #0b0f17; }
-    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
-    ::-webkit-scrollbar-thumb:hover { background: #475569; }
-    .filter-btn.active {
-      background-color: rgba(245, 185, 66, 0.18);
-      color: #f5b942;
-      border-color: rgba(245, 185, 66, 0.55);
-    }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GOLD TERMINAL // Candles &amp; Live OTL Orderflow</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+  html, body { background: #070b14; color: #e2e8f0; min-height: 100vh; }
+  .mono { font-family: 'Consolas', 'Courier New', monospace; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 18px; background: #0b1120; border-bottom: 1px solid #1e293b;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 8px; background: #f59e0b; color: #070b14;
+    display: grid; place-items: center; font-weight: 900; font-size: 16px;
+  }
+  .title { font-size: 15px; font-weight: 800; letter-spacing: 0.4px; }
+  .sub { font-size: 11px; color: #94a3b8; display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; display: inline-block; }
+  .dot.err { background: #ef4444; }
+  .hdr-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid #334155; background: #111827; color: #e2e8f0; padding: 7px 12px;
+    border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .btn-amber { background: #f59e0b; color: #070b14; border-color: #f59e0b; }
+  .btn-green { background: #14532d; color: #86efac; border-color: #22c55e; }
+
+  /* KPI Grid */
+  .container { padding: 14px 18px 24px; max-width: 1600px; margin: 0 auto; }
+  .kpis {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 10px; margin-bottom: 12px;
+  }
+  .card {
+    background: #0d1424; border: 1px solid #1e293b; border-radius: 10px; padding: 12px 14px;
+  }
+  .kpi-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px; color: #94a3b8; }
+  .kpi-val { font-size: 21px; font-weight: 800; margin-top: 4px; }
+  .kpi-sub { font-size: 11px; color: #64748b; margin-top: 3px; }
+  .gold { color: #fbbf24; } .blue { color: #38bdf8; } .green { color: #22c55e; } .red { color: #ef4444; } .orange { color: #fb923c; }
+
+  /* Main Layout */
+  .main-grid { display: grid; grid-template-columns: 1fr 310px; gap: 12px; }
+  @media (max-width: 1050px) { .main-grid { grid-template-columns: 1fr; } }
+
+  /* Chart Controls */
+  .chart-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .chart-head h2 { font-size: 13px; font-weight: 700; letter-spacing: 0.3px; }
+  .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; }
+  .controls select, .controls input {
+    background: #070b14; color: #e2e8f0; border: 1px solid #334155; border-radius: 5px;
+    padding: 4px 7px; font-size: 11px;
+  }
+  .legend { display: flex; gap: 10px; font-size: 11px; color: #94a3b8; margin-bottom: 6px; flex-wrap: wrap; }
+  .chart-box { position: relative; width: 100%; height: 470px; background: #050912; border: 1px solid #1e293b; border-radius: 8px; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+  /* Key Levels Ladder */
+  .ladder-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 9px; border-radius: 6px; font-size: 11.5px; margin-bottom: 5px;
+    background: #070c17; border: 1px solid #1e293b;
+  }
+  .ladder-row.spot { border-color: #f59e0b; background: rgba(245,158,11,0.12); color: #fde68a; font-weight: 700; }
+  .ladder-row.flip { border-color: #ef4444; background: rgba(239,68,68,0.1); }
+  .ladder-row.poc { border-color: #38bdf8; background: rgba(56,189,248,0.08); }
+
+  /* Tooltip */
+  .tooltip {
+    position: fixed; pointer-events: none; background: rgba(3, 7, 18, 0.96);
+    border: 1px solid #38bdf8; padding: 8px 10px; border-radius: 6px;
+    font-size: 11px; color: #f8fafc; display: none; z-index: 999; line-height: 1.5;
+  }
+
+  /* Bot Drawer */
+  .drawer {
+    position: fixed; top: 66px; right: 18px; width: 295px;
+    background: #0b1220; border: 1px solid #334155; border-radius: 10px;
+    padding: 14px; display: none; z-index: 900; box-shadow: 0 12px 32px rgba(0,0,0,0.7);
+  }
+  .drawer h4 { font-size: 12px; color: #fbbf24; display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .drawer label { display: block; font-size: 10px; color: #94a3b8; margin-top: 7px; margin-bottom: 2px; }
+  .drawer input {
+    width: 100%; background: #050912; border: 1px solid #334155; color: #fff;
+    padding: 6px 8px; border-radius: 5px; font-size: 12px;
+  }
+  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+  .btn-buy, .btn-sell { flex: 1; padding: 8px; border: none; border-radius: 6px; font-weight: 800; color: #fff; cursor: pointer; }
+  .btn-buy { background: #16a34a; } .btn-sell { background: #dc2626; }
+  #sigStatus { font-size: 11px; margin-top: 7px; color: #cbd5e1; }
+</style>
 </head>
-<body class="antialiased selection:bg-amber-400/30 selection:text-amber-200">
-
-  <!-- TOP NAVIGATION BAR -->
-  <header class="sticky top-0 z-40 border-b border-[#1e293b] bg-[#0b0f17]/95 backdrop-blur-md">
-    <div class="mx-auto max-w-[1600px] px-3 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
-          <svg class="w-5 h-5 text-[#0b0f17]" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8M14 7h7v7" />
-          </svg>
-        </div>
-        <div class="min-w-0">
-          <h1 class="text-sm sm:text-base font-extrabold tracking-wide text-slate-100 truncate">
-            GOLD TERMINAL <span class="text-[#f5b942]">//</span> OPTIONS &amp; ORDERFLOW
-          </h1>
-          <div class="flex flex-wrap items-center gap-2 mt-0.5">
-            <span class="inline-flex items-center gap-1.5 text-[11px] font-mono-num text-emerald-400">
-              <span class="h-2 w-2 rounded-full bg-emerald-400 badge-pulse"></span>
-              PRELOADED
-            </span>
-            <span id="sessionBadge" class="inline-flex items-center rounded-md bg-[#121826] border border-[#1e293b] px-2 py-0.5 text-[11px] font-mono-num text-slate-300">
-              2026-12-16 • 7,760 Trades • $108.05M Flow
-            </span>
-          </div>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">↗</div>
+      <div>
+        <div class="title">GOLD TERMINAL // CANDLES &amp; LIVE OTL ORDERFLOW</div>
+        <div class="sub mono">
+          <span><span class="dot" id="syncDot"></span> <span id="syncText">Connecting to OTL...</span></span>
+          <span>•</span>
+          <span id="clock">--:--:--Z</span>
         </div>
       </div>
-
-      <div class="flex items-center gap-2.5 flex-wrap">
-        <span id="uploadStatus" class="hidden text-xs font-mono-num px-2.5 py-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-300"></span>
-        <label for="csvUpload" class="cursor-pointer inline-flex items-center gap-2 rounded-lg bg-[#f5b942] hover:bg-amber-300 text-[#0b0f17] font-bold text-xs sm:text-sm px-3.5 py-2 transition shadow-lg shadow-amber-500/15">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5-5m0 0l5 5m-5-5v12" />
-          </svg>
-          Upload New CSV
-        </label>
-        <input id="csvUpload" type="file" accept=".csv" class="hidden" />
-      </div>
+    </div>
+    <div class="hdr-actions">
+      <button class="btn" onclick="loadOTL()">↻ Refresh OTL</button>
+      <button class="btn btn-green" onclick="toggleBot()">@GoldFXZbot</button>
     </div>
   </header>
 
-  <main class="mx-auto max-w-[1600px] px-3 sm:px-5 py-4 space-y-4">
-
-    <!-- TOP KPI ROW (6 COMPACT CARDS) -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-      <!-- 1. Spot Gold -->
-      <div class="terminal-card p-3.5 hover:border-amber-400/40 transition">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Spot Gold</div>
-        <div id="kpiSpot" class="mt-1 text-xl font-extrabold font-mono-num text-[#f5b942]">$3,657.77</div>
-        <div id="kpiSpotSub" class="mt-1 text-[11px] font-mono-num text-slate-400">Range: $3,613.84 – $3,705.74</div>
+  <div class="container">
+    <!-- Top KPIs -->
+    <div class="kpis">
+      <div class="card">
+        <div class="kpi-label">Spot Gold (Live)</div>
+        <div class="kpi-val gold mono" id="kpiSpot">$3,657.77</div>
+        <div class="kpi-sub mono" id="kpiRange">Range: $3,613.84 – $3,705.74</div>
       </div>
-
-      <!-- 2. CME / GC Futures -->
-      <div class="terminal-card p-3.5 hover:border-sky-400/40 transition">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">CME / GC Futures</div>
-        <div id="kpiCme" class="mt-1 text-xl font-extrabold font-mono-num text-[#38bdf8]">$3,677.80</div>
-        <div id="kpiCmeSub" class="mt-1 text-[11px] font-mono-num text-slate-400">Avg Gap: $19.05 | Last: $19.73</div>
+      <div class="card">
+        <div class="kpi-label">CME / GC Futures</div>
+        <div class="kpi-val blue mono">$3,677.80</div>
+        <div class="kpi-sub mono">Avg Gap: $19.05 | Last: $19.73</div>
       </div>
-
-      <!-- 3. Total Premium Flow -->
-      <div class="terminal-card p-3.5 hover:border-emerald-400/40 transition">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total Premium Flow</div>
-        <div id="kpiFlow" class="mt-1 text-xl font-extrabold font-mono-num text-slate-100">$108.05M</div>
-        <div id="kpiFlowSub" class="mt-1 text-[11px] font-mono-num">
-          <span class="text-[#10b981]">Bull $57.01M</span> / <span class="text-[#f43f5e]">Bear $51.04M</span>
-        </div>
+      <div class="card">
+        <div class="kpi-label">Live OTL Flow</div>
+        <div class="kpi-val mono" id="kpiFlow">$108.05M</div>
+        <div class="kpi-sub mono" id="kpiFlowSub">Bull $57.01M / Bear $51.04M</div>
       </div>
-
-      <!-- 4. Dealer Regime -->
-      <div class="terminal-card p-3.5 hover:border-rose-400/40 transition">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Dealer Regime</div>
-        <div id="kpiRegime" class="mt-1 text-lg font-extrabold font-mono-num text-[#f43f5e] tracking-tight">SHORT GAMMA</div>
-        <div id="kpiRegimeSub" class="mt-1 text-[11px] font-mono-num text-slate-400">99.6% of trades | GEX: -7,080.04</div>
+      <div class="card">
+        <div class="kpi-label">Dealer Regime</div>
+        <div class="kpi-val red mono">SHORT GAMMA</div>
+        <div class="kpi-sub mono">99.6% of trades | GEX: -7,080.04</div>
       </div>
-
-      <!-- 5. Gamma Flip -->
-      <div class="terminal-card p-3.5 hover:border-amber-400/40 transition">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Gamma Flip</div>
-        <div id="kpiFlip" class="mt-1 text-xl font-extrabold font-mono-num text-amber-300">$3,679.50</div>
-        <div id="kpiFlipSub" class="mt-1 text-[10px] font-mono-num text-slate-400 truncate">Dist: -$21.73 | FLIP_TRANSITION_ZONE</div>
+      <div class="card">
+        <div class="kpi-label">Gamma Flip</div>
+        <div class="kpi-val gold mono">$3,679.50</div>
+        <div class="kpi-sub mono" id="kpiFlipDist">Dist: -$21.73 | Transition</div>
       </div>
+    </div>
 
-      <!-- 6. Urgency / AI Regime -->
-      <div class="terminal-card p-3.5 hover:border-sky-400/40 transition">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Urgency / AI Regime</div>
-        <div id="kpiAi" class="mt-1 text-sm font-extrabold font-mono-num text-sky-300 leading-snug break-all">TRANSITION_HIGH_ENTROPY</div>
-        <div id="kpiAiSub" class="mt-1 text-[11px] font-mono-num text-slate-400">High Volatility Regime</div>
-      </div>
-    </section>
-
-    <!-- MODULE 1: LIVE PRICE, GAMMA FLIP & KEY LEVELS MAP -->
-    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-      <div class="terminal-card p-4 xl:col-span-8 flex flex-col">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider">Module 1 — Live Price, Gamma Flip &amp; Key Levels Map</h2>
-            <p class="text-xs text-slate-400">Session trajectory: Spot Gold vs CME Gold Futures vs Gamma Flip (05:01 BD – 03:57 BD)</p>
-          </div>
-          <div class="flex items-center gap-3 text-[11px] font-mono-num">
-            <span class="inline-flex items-center gap-1 text-[#f5b942]"><span class="w-2.5 h-0.5 bg-[#f5b942]"></span>Spot</span>
-            <span class="inline-flex items-center gap-1 text-[#38bdf8]"><span class="w-2.5 h-0.5 bg-[#38bdf8]"></span>CME/GC</span>
-            <span class="inline-flex items-center gap-1 text-[#f43f5e]"><span class="w-2.5 h-0.5 bg-[#f43f5e] border-b border-dashed"></span>Gamma Flip</span>
+    <!-- Main Chart + Ladder -->
+    <div class="main-grid">
+      <div class="card">
+        <div class="chart-head">
+          <h2>LIVE CANDLESTICK CHART + OTL OPTIONS BUBBLES</h2>
+          <div class="controls mono">
+            <select id="tfSelect" onchange="draw()">
+              <option value="15">15m</option>
+              <option value="30" selected>30m</option>
+              <option value="60">1H</option>
+            </select>
+            <select id="flowFilter" onchange="draw()">
+              <option value="ALL">ALL FLOW</option>
+              <option value="LC">LC (Bull Call)</option>
+              <option value="SP">SP (Bull Put)</option>
+              <option value="LP">LP (Bear Put)</option>
+              <option value="SC">SC (Bear Call)</option>
+            </select>
+            <select id="expFilter" onchange="draw()">
+              <option value="ALL">ALL EXP</option>
+              <option value="monthly">MONTHLY</option>
+              <option value="weekly">WEEKLY</option>
+              <option value="0dte">0DTE</option>
+              <option value="1dte">1DTE</option>
+            </select>
+            <input type="number" id="minPrem" value="90000" step="50000" style="width:82px" onchange="draw()" title="Min Premium $" />
           </div>
         </div>
-        <div class="relative flex-1 min-h-[290px] sm:min-h-[340px]">
-          <canvas id="priceChart"></canvas>
+        <div class="legend mono">
+          <span style="color:#22c55e">▮ Bull Candle</span>
+          <span style="color:#ef4444">▮ Bear Candle</span>
+          <span style="color:#38bdf8">● LC</span>
+          <span style="color:#00e676">● SP</span>
+          <span style="color:#ff9100">● LP</span>
+          <span style="color:#ff3d57">● SC</span>
+          <span style="color:#f43f5e">--- Gamma Flip ($3,679.50)</span>
         </div>
-      </div>
-
-      <!-- Key Levels Ladder -->
-      <div class="terminal-card p-4 xl:col-span-4">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider">Key Levels Ladder</h2>
-          <span class="text-[10px] font-mono-num px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">EXACT USD</span>
-        </div>
-        <div id="levelsLadder" class="space-y-1.5 font-mono-num text-xs"></div>
-      </div>
-    </section>
-
-    <!-- MODULE 2: DEALER POSITIONING & GREEKS PANEL -->
-    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-      <div class="terminal-card p-4 xl:col-span-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider">Module 2 — Dealer Positioning &amp; Greeks</h2>
-          <span id="dealerBadge" class="text-[10px] font-bold font-mono-num px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/40">SHORT GAMMA</span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2.5">
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-3">
-            <div class="text-[10px] uppercase text-slate-400">Total GEX</div>
-            <div id="greekGex" class="mt-1 text-lg font-bold font-mono-num text-rose-400">-7,080.04</div>
-            <div class="text-[10px] text-slate-500 font-mono-num">Short Gamma Vol</div>
-          </div>
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-3">
-            <div class="text-[10px] uppercase text-slate-400">Net Dealer Delta</div>
-            <div id="greekDelta" class="mt-1 text-lg font-bold font-mono-num text-amber-300">-95.78</div>
-            <div class="text-[10px] text-slate-500 font-mono-num">Directional Hedge</div>
-          </div>
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-3 col-span-2">
-            <div class="flex items-center justify-between">
-              <div class="text-[10px] uppercase text-slate-400">Vanna Exposure</div>
-              <span id="greekVannaBias" class="text-[10px] font-mono-num font-semibold text-emerald-400">BULLISH_MELT_UP</span>
-            </div>
-            <div id="greekVanna" class="mt-1 text-lg font-bold font-mono-num text-emerald-400">+136.78M</div>
-            <div class="mt-1.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-              <div class="h-full bg-emerald-500 rounded-full" style="width: 72%"></div>
-            </div>
-          </div>
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-3 col-span-2">
-            <div class="flex items-center justify-between">
-              <div class="text-[10px] uppercase text-slate-400">Charm Exposure</div>
-              <span id="greekCharmBias" class="text-[10px] font-mono-num font-semibold text-rose-400">END_OF_DAY_BLEED</span>
-            </div>
-            <div id="greekCharm" class="mt-1 text-lg font-bold font-mono-num text-rose-400">-241.13M</div>
-            <div class="mt-1.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-              <div class="h-full bg-rose-500 rounded-full" style="width: 84%"></div>
-            </div>
-          </div>
+        <div class="chart-box">
+          <canvas id="chartCanvas"></canvas>
         </div>
       </div>
 
-      <div class="terminal-card p-4 xl:col-span-8 flex flex-col">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider">Top 12 Strikes — Bullish vs Bearish Premium ($M)</h2>
-            <p class="text-xs text-slate-400">Stacked horizontal institutional flow concentration by strike price</p>
-          </div>
-          <div class="flex items-center gap-3 text-[11px] font-mono-num">
-            <span class="inline-flex items-center gap-1 text-[#10b981]"><span class="w-2.5 h-2.5 rounded-sm bg-[#10b981]"></span>Bullish ($M)</span>
-            <span class="inline-flex items-center gap-1 text-[#f43f5e]"><span class="w-2.5 h-2.5 rounded-sm bg-[#f43f5e]"></span>Bearish ($M)</span>
-          </div>
+      <div class="card">
+        <div class="chart-head">
+          <h2>KEY LEVELS LADDER</h2>
+          <span class="mono" style="font-size:10px;color:#64748b">EXACT USD</span>
         </div>
-        <div class="relative flex-1 min-h-[300px] sm:min-h-[340px]">
-          <canvas id="strikesChart"></canvas>
-        </div>
+        <div id="ladderList" class="mono"></div>
       </div>
-    </section>
+    </div>
+  </div>
 
-    <!-- MODULE 3: WHALE FLOW RADAR & FILTERABLE TAPE FEED -->
-    <section class="terminal-card p-4">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3">
-        <div>
-          <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider">Module 3 — Whale Flow Radar &amp; Filterable Tape Feed</h2>
-          <p class="text-xs text-slate-400">Largest institutional prints filtered by sentiment, DTE contract, and strike price</p>
-        </div>
+  <div class="tooltip mono" id="tt"></div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="flex flex-wrap items-center gap-1.5" id="tapeFilters">
-            <button data-filter="ALL" class="filter-btn active px-2.5 py-1 rounded-md border border-[#1e293b] bg-[#0b0f17] text-[11px] font-semibold text-slate-300 hover:border-amber-400/50 transition">ALL</button>
-            <button data-filter="BULLISH" class="filter-btn px-2.5 py-1 rounded-md border border-[#1e293b] bg-[#0b0f17] text-[11px] font-semibold text-emerald-400 hover:border-emerald-400/50 transition">BULLISH</button>
-            <button data-filter="BEARISH" class="filter-btn px-2.5 py-1 rounded-md border border-[#1e293b] bg-[#0b0f17] text-[11px] font-semibold text-rose-400 hover:border-rose-400/50 transition">BEARISH</button>
-            <button data-filter="AllDTE" class="filter-btn px-2.5 py-1 rounded-md border border-[#1e293b] bg-[#0b0f17] text-[11px] font-semibold text-sky-300 hover:border-sky-400/50 transition">AllDTE</button>
-            <button data-filter="Monthly" class="filter-btn px-2.5 py-1 rounded-md border border-[#1e293b] bg-[#0b0f17] text-[11px] font-semibold text-slate-300 hover:border-amber-400/50 transition">Monthly</button>
-            <button data-filter="Weekly" class="filter-btn px-2.5 py-1 rounded-md border border-[#1e293b] bg-[#0b0f17] text-[11px] font-semibold text-slate-300 hover:border-amber-400/50 transition">Weekly</button>
-            <button data-filter="1DTE" class="filter-btn px-2.5 py-1 rounded-md border border-[#1e293b] bg-[#0b0f17] text-[11px] font-semibold text-slate-300 hover:border-amber-400/50 transition">1DTE</button>
-          </div>
-          <input id="strikeSearch" type="text" placeholder="Search Strike (e.g. 4200)" class="w-44 rounded-md bg-[#0b0f17] border border-[#1e293b] px-2.5 py-1 text-xs font-mono-num text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#f5b942]" />
-        </div>
-      </div>
+  <!-- Telegram Quick Send Drawer -->
+  <div class="drawer" id="botDrawer">
+    <h4><span>SEND TO @GoldFXZbot</span><span style="cursor:pointer;color:#94a3b8" onclick="toggleBot()">✕</span></h4>
+    <label>Entry Price</label><input id="entry" placeholder="3655 - 3660" />
+    <label>Stop Loss (SL)</label><input id="sl" placeholder="3645" />
+    <label>TP1</label><input id="tp1" placeholder="3680" />
+    <label>TP2 (Optional)</label><input id="tp2" placeholder="3700" />
+    <label>Note (Optional)</label><input id="note" placeholder="OTL whale accumulation" />
+    <div class="btn-row">
+      <button class="btn-buy" onclick="sendSig('BUY')">BUY</button>
+      <button class="btn-sell" onclick="sendSig('SELL')">SELL</button>
+    </div>
+    <div id="sigStatus"></div>
+  </div>
 
-      <div class="overflow-x-auto max-h-[380px] overflow-y-auto rounded-lg border border-[#1e293b]">
-        <table class="w-full text-left border-collapse">
-          <thead class="sticky top-0 bg-[#0b0f17] text-[10px] uppercase tracking-wider text-slate-400 border-b border-[#1e293b]">
-            <tr>
-              <th class="px-3 py-2.5">Time (BD)</th>
-              <th class="px-3 py-2.5">Contract</th>
-              <th class="px-3 py-2.5">Type</th>
-              <th class="px-3 py-2.5">Sentiment</th>
-              <th class="px-3 py-2.5 text-right">Strike</th>
-              <th class="px-3 py-2.5 text-right">Premium (USD)</th>
-              <th class="px-3 py-2.5 text-right">Lots</th>
-              <th class="px-3 py-2.5 text-center">Aggressor</th>
-              <th class="px-3 py-2.5 text-right">Spot</th>
-              <th class="px-3 py-2.5 text-right">Urgency</th>
-            </tr>
-          </thead>
-          <tbody id="whaleTableBody" class="divide-y divide-[#1e293b]/70 text-xs font-mono-num"></tbody>
-        </table>
-      </div>
-      <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400 font-mono-num">
-        <span id="tapeCount">Showing 0 trades</span>
-        <span>Tip: Click a filter or enter a strike price to isolate whale clusters.</span>
-      </div>
-    </section>
+<script>
+  const GAMMA_FLIP = 3679.50;
+  let liveSpot = 3657.77;
+  let rawTrades = [];
+  let plottedBubbles = [];
 
-    <!-- MODULES 4, 5, 6 -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <!-- Module 4: Volatility & Skew Dashboard -->
-      <div class="terminal-card p-4 lg:col-span-5 flex flex-col">
-        <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider mb-3">Module 4 — Volatility &amp; Skew Dashboard</h2>
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-2.5">
-            <div class="text-[10px] text-slate-400 uppercase">VRP</div>
-            <div id="volVrp" class="text-sm font-bold font-mono-num text-amber-300">+19.0%</div>
-            <div class="text-[10px] font-mono-num text-amber-400/80">RICH</div>
-          </div>
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-2.5">
-            <div class="text-[10px] text-slate-400 uppercase">Term Structure</div>
-            <div id="volTs" class="text-sm font-bold font-mono-num text-rose-400">1.99</div>
-            <div class="text-[10px] font-mono-num text-rose-400/80">BACKWARDATION</div>
-          </div>
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-2.5">
-            <div class="text-[10px] text-slate-400 uppercase">IV Skew</div>
-            <div id="volSkew" class="text-sm font-bold font-mono-num text-sky-300">2.10</div>
-            <div class="text-[10px] font-mono-num text-slate-500">Put/Call</div>
-          </div>
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-2.5">
-            <div class="text-[10px] text-slate-400 uppercase">25D RR Skew</div>
-            <div id="volRr" class="text-sm font-bold font-mono-num text-emerald-400">0.15</div>
-            <div class="text-[10px] font-mono-num text-slate-500">Risk Reversal</div>
-          </div>
-          <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-2.5 col-span-2">
-            <div class="text-[10px] text-slate-400 uppercase">Jump Ratio</div>
-            <div class="flex items-center justify-between">
-              <div id="volJump" class="text-sm font-bold font-mono-num text-slate-100">0.0035</div>
-              <span class="text-[10px] font-mono-num text-emerald-400">NORMAL</span>
-            </div>
-            <div class="mt-1.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-              <div class="h-full bg-sky-400 rounded-full" style="width: 18%"></div>
-            </div>
-          </div>
-        </div>
-        <div class="text-[11px] text-slate-400 uppercase tracking-wider font-semibold mb-1.5">Realized Volatility (%)</div>
-        <div class="relative flex-1 min-h-[160px]">
-          <canvas id="rvChart"></canvas>
-        </div>
-      </div>
+  const KEY_LEVELS = [
+    { label: 'Implied Ask Wall', price: 3800.00, cls: '' },
+    { label: 'VAH (1DTE)', price: 3760.00, cls: '' },
+    { label: '1D Expected Move Max', price: 3739.98, cls: '' },
+    { label: 'Max Pain / POC / Vanna', price: 3700.00, cls: 'poc' },
+    { label: 'Gamma Flip', price: 3679.50, cls: 'flip' },
+    { label: 'Spot Gold (Live)', price: 3657.77, cls: 'spot' },
+    { label: 'GEX Lower', price: 3650.00, cls: '' },
+    { label: 'VAL (1DTE)', price: 3640.00, cls: '' },
+    { label: 'GEX Main', price: 3635.00, cls: '' },
+    { label: '1D Expected Move Min', price: 3615.62, cls: '' },
+    { label: 'Implied Bid Wall / Charm', price: 3600.00, cls: '' }
+  ];
 
-      <!-- Module 5: AI Probability & Signal Performance Gauge -->
-      <div class="terminal-card p-4 lg:col-span-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider">Module 5 — AI Probability &amp; Signals</h2>
-          <span class="text-[10px] font-mono-num text-slate-400">Conf: <strong id="aiConf" class="text-slate-200">0.003</strong></span>
-        </div>
+  function renderLadder() {
+    KEY_LEVELS.find(k => k.cls === 'spot').price = liveSpot;
+    const sorted = [...KEY_LEVELS].sort((a, b) => b.price - a.price);
+    document.getElementById('ladderList').innerHTML = sorted.map(k =>
+      `<div class="ladder-row ${k.cls}"><span>${k.label}</span><span>$${k.price.toFixed(2)}</span></div>`
+    ).join('');
+  }
 
-        <div class="space-y-2 text-xs font-mono-num">
-          <div>
-            <div class="flex justify-between mb-1"><span class="text-emerald-400">Bullish</span><span id="probBullTxt">33.8%</span></div>
-            <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div id="probBullBar" class="h-full bg-emerald-500 rounded-full" style="width:33.8%"></div></div>
-          </div>
-          <div>
-            <div class="flex justify-between mb-1"><span class="text-rose-400">Bearish</span><span id="probBearTxt">32.7%</span></div>
-            <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div id="probBearBar" class="h-full bg-rose-500 rounded-full" style="width:32.7%"></div></div>
-          </div>
-          <div>
-            <div class="flex justify-between mb-1"><span class="text-sky-300">Range</span><span id="probRangeTxt">33.5%</span></div>
-            <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div id="probRangeBar" class="h-full bg-sky-400 rounded-full" style="width:33.5%"></div></div>
-          </div>
-        </div>
+  function classify(t) {
+    const isCall = (t.instrument_class || '').toUpperCase() === 'C';
+    const isLong = (t.side || '').toUpperCase() === 'LONG';
+    if (isLong && isCall) return { code: 'LC', col: '#38bdf8', fill: 'rgba(56,189,248,0.28)', bull: true };
+    if (!isLong && !isCall) return { code: 'SP', col: '#00e676', fill: 'rgba(0,230,118,0.28)', bull: true };
+    if (isLong && !isCall) return { code: 'LP', col: '#ff9100', fill: 'rgba(255,145,0,0.28)', bull: false };
+    return { code: 'SC', col: '#ff3d57', fill: 'rgba(255,61,87,0.28)', bull: false };
+  }
 
-        <div>
-          <div class="text-[10px] uppercase text-slate-400 font-semibold mb-1.5">Feature Importance</div>
-          <div class="flex flex-wrap gap-1.5 font-mono-num text-[11px]">
-            <span class="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300">gex:0.32</span>
-            <span class="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">vanna:0.26</span>
-            <span class="px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-300">charm:0.18</span>
-            <span class="px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/30 text-sky-300">vrp:0.17</span>
-          </div>
-        </div>
+  function fmtP(v) {
+    if (v >= 1e6) return '$' + (v / 1e6).toFixed(2) + 'M';
+    if (v >= 1e3) return '$' + Math.round(v / 1e3) + 'k';
+    return '$' + Math.round(v);
+  }
 
-        <div class="space-y-2 pt-1">
-          <div class="rounded-lg bg-[#0b0f17] border border-rose-500/30 p-2.5">
-            <div class="flex items-center justify-between text-xs font-bold">
-              <span class="text-rose-400">BEARISH EXPECTANCY</span>
-              <span class="font-mono-num text-rose-300">73.65</span>
-            </div>
-            <div class="mt-1 text-[11px] font-mono-num text-slate-400">Hit Rate: <span class="text-slate-200">47.54%</span> • MFE <span class="text-emerald-400">88.66</span> / MAE <span class="text-rose-400">79.84</span></div>
-          </div>
-          <div class="rounded-lg bg-[#0b0f17] border border-emerald-500/30 p-2.5">
-            <div class="flex items-center justify-between text-xs font-bold">
-              <span class="text-emerald-400">BULLISH EXPECTANCY</span>
-              <span class="font-mono-num text-emerald-300">18.34</span>
-            </div>
-            <div class="mt-1 text-[11px] font-mono-num text-slate-400">Hit Rate: <span class="text-slate-200">41.13%</span> • MFE <span class="text-emerald-400">77.86</span> / MAE <span class="text-rose-400">93.18</span></div>
-          </div>
-        </div>
-      </div>
+  function toggleBot() {
+    const d = document.getElementById('botDrawer');
+    d.style.display = d.style.display === 'block' ? 'none' : 'block';
+  }
 
-      <!-- Module 6: Broker Spread & Multi-Source Check -->
-      <div class="terminal-card p-4 lg:col-span-3 space-y-3">
-        <h2 class="text-sm font-bold text-slate-100 uppercase tracking-wider">Module 6 — Broker Spread &amp; Feed</h2>
+  function tickClock() {
+    document.getElementById('clock').textContent = new Date().toISOString().substr(11, 8) + 'Z';
+  }
 
-        <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-3">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-slate-300">Hantec Spot</span>
-            <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">2.9 pips</span>
-          </div>
-          <div id="brokerHantec" class="mt-1 text-xl font-extrabold font-mono-num text-[#f5b942]">$3,657.77</div>
-        </div>
-
-        <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-3">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-slate-300">FBS Spot</span>
-            <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">4.0 pips</span>
-          </div>
-          <div id="brokerFbs" class="mt-1 text-xl font-extrabold font-mono-num text-slate-200">$3,656.86</div>
-        </div>
-
-        <div class="rounded-lg bg-[#0b0f17] border border-[#1e293b] p-3">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-slate-300">CME–Spot Basis</span>
-            <span class="text-[10px] font-mono-num text-sky-400">LIVE</span>
-          </div>
-          <div id="brokerBasis" class="mt-1 text-xl font-extrabold font-mono-num text-[#38bdf8]">+$19.73</div>
-          <div id="brokerBasisAvg" class="mt-0.5 text-[11px] font-mono-num text-slate-400">Session Avg: $19.05</div>
-        </div>
-      </div>
-    </section>
-
-    <footer class="pb-4 pt-1 text-center text-[11px] font-mono-num text-slate-500">
-      GOLD TERMINAL // OPTIONS &amp; ORDERFLOW • Standalone Single-File Web App • Supports Live PapaParse CSV Upload
-    </footer>
-  </main>
-
-  <script>
-    // =========================================================================
-    // PRELOADED 2026-12-16 SESSION DATA (terminal file.csv)
-    // =========================================================================
-    const INITIAL_LEVELS = [
-      { label: 'Implied Ask Wall', price: 3800.00, color: 'text-rose-400', border: 'border-rose-500/40 bg-rose-500/10' },
-      { label: 'VAH (1DTE)', price: 3760.00, color: 'text-rose-300', border: 'border-[#1e293b] bg-[#0b0f17]' },
-      { label: '1D Expected Move Max', price: 3739.98, color: 'text-amber-300', border: 'border-[#1e293b] bg-[#0b0f17]' },
-      { label: 'Max Pain / POC / Vanna', price: 3700.00, color: 'text-sky-300', border: 'border-sky-500/40 bg-sky-500/10' },
-      { label: 'Gamma Flip', price: 3679.50, color: 'text-rose-400', border: 'border-rose-500/50 bg-rose-500/15' },
-      { label: 'Spot Gold (Last)', price: 3657.77, color: 'text-[#f5b942]', border: 'border-amber-400/70 bg-amber-400/15', active: true },
-      { label: 'GEX Lower', price: 3650.00, color: 'text-emerald-300', border: 'border-[#1e293b] bg-[#0b0f17]' },
-      { label: 'VAL (1DTE)', price: 3640.00, color: 'text-emerald-300', border: 'border-[#1e293b] bg-[#0b0f17]' },
-      { label: 'GEX Main', price: 3635.00, color: 'text-cyan-300', border: 'border-cyan-500/30 bg-cyan-500/10' },
-      { label: '1D Expected Move Min', price: 3615.62, color: 'text-emerald-400', border: 'border-[#1e293b] bg-[#0b0f17]' },
-      { label: 'Implied Bid Wall / Charm', price: 3600.00, color: 'text-emerald-400', border: 'border-emerald-500/40 bg-emerald-500/10' }
-    ];
-
-    const INITIAL_STRIKES = [
-      { strike: '4200', bull: 18.97, bear: 0.27, lots: 2281 },
-      { strike: '3700', bull: 3.80, bear: 5.23, lots: 1828 },
-      { strike: '3500', bull: 0.97, bear: 6.04, lots: 1359 },
-      { strike: '3650', bull: 2.11, bear: 2.83, lots: 974 },
-      { strike: '3600', bull: 1.83, bear: 2.53, lots: 1172 },
-      { strike: '3750', bull: 2.46, bear: 1.76, lots: 825 },
-      { strike: '3675', bull: 1.48, bear: 2.34, lots: 811 },
-      { strike: '3850', bull: 1.70, bear: 1.15, lots: 441 },
-      { strike: '3775', bull: 0.74, bear: 1.83, lots: 261 },
-      { strike: '3725', bull: 0.45, bear: 1.70, lots: 500 },
-      { strike: '4000', bull: 1.33, bear: 0.81, lots: 382 },
-      { strike: '3800', bull: 1.20, bear: 0.91, lots: 681 }
-    ];
-
-    const INITIAL_SERIES = {
-      labels: ['05:01', '07:30', '10:00', '12:30', '14:15', '16:30', '18:45', '21:00', '22:59', '00:30', '02:15', '03:57'],
-      spot:   [3641.2, 3655.4, 3668.9, 3692.1, 3705.7, 3684.5, 3648.2, 3613.8, 3624.3, 3639.6, 3649.1, 3657.8],
-      cme:    [3660.1, 3674.2, 3687.8, 3711.9, 3726.0, 3703.4, 3666.8, 3632.7, 3643.9, 3659.0, 3668.6, 3677.8],
-      flip:   [3679.5, 3679.5, 3679.5, 3679.5, 3679.5, 3679.5, 3679.5, 3679.5, 3679.5, 3679.5, 3679.5, 3679.5]
-    };
-
-    const INITIAL_WHALES = [
-      { time: '2026-12-16 22:59:00', contract: 'AllDTE', type: 'LONG CALL', sentiment: 'BULLISH', strike: 4200, premium: 1884041, lots: 214, aggressor: 'ASK', spot: 3624.34, urgency: 95 },
-      { time: '2026-12-16 22:58:00', contract: 'AllDTE', type: 'LONG CALL', sentiment: 'BULLISH', strike: 4200, premium: 1813081, lots: 206, aggressor: 'ASK', spot: 3624.10, urgency: 92 },
-      { time: '2026-12-16 22:54:00', contract: 'AllDTE', type: 'LONG CALL', sentiment: 'BULLISH', strike: 4200, premium: 1315802, lots: 150, aggressor: 'ASK', spot: 3623.80, urgency: 87 },
-      { time: '2026-12-16 22:50:00', contract: 'AllDTE', type: 'LONG CALL', sentiment: 'BULLISH', strike: 4200, premium: 1119964, lots: 128, aggressor: 'ASK', spot: 3622.90, urgency: 83 },
-      { time: '2026-12-16 23:10:00', contract: 'AllDTE', type: 'LONG CALL', sentiment: 'BULLISH', strike: 4200, premium: 1048356, lots: 118, aggressor: 'ASK', spot: 3626.15, urgency: 98 },
-      { time: '2026-12-16 14:15:40', contract: 'Monthly', type: 'LONG PUT', sentiment: 'BEARISH', strike: 3775, premium: 803760, lots: 34, aggressor: 'ASK', spot: 3705.20, urgency: 50 },
-      { time: '2026-12-16 22:39:12', contract: 'AllDTE', type: 'LONG CALL', sentiment: 'BULLISH', strike: 4200, premium: 742500, lots: 85, aggressor: 'ASK', spot: 3619.45, urgency: 81 },
-      { time: '2026-12-16 16:04:58', contract: 'Monthly', type: 'LONG PUT', sentiment: 'BEARISH', strike: 3500, premium: 618200, lots: 62, aggressor: 'ASK', spot: 3685.10, urgency: 72 },
-      { time: '2026-12-16 11:22:09', contract: 'Monthly', type: 'SHORT CALL', sentiment: 'BEARISH', strike: 3700, premium: 464830, lots: 51, aggressor: 'BID', spot: 3678.30, urgency: 68 },
-      { time: '2026-12-16 19:41:05', contract: 'Weekly', type: 'SHORT PUT', sentiment: 'BULLISH', strike: 3650, premium: 413540, lots: 44, aggressor: 'BID', spot: 3644.60, urgency: 64 },
-      { time: '2026-12-16 09:14:27', contract: '1DTE', type: 'LONG CALL', sentiment: 'BULLISH', strike: 3750, premium: 389200, lots: 39, aggressor: 'ASK', spot: 3662.40, urgency: 61 },
-      { time: '2026-12-16 01:18:44', contract: '1DTE', type: 'LONG PUT', sentiment: 'BEARISH', strike: 3600, premium: 352100, lots: 48, aggressor: 'ASK', spot: 3641.90, urgency: 59 }
-    ];
-
-    let whaleData = [...INITIAL_WHALES];
-    let currentFilter = 'ALL';
-    let priceChartInstance = null;
-    let strikesChartInstance = null;
-    let rvChartInstance = null;
-
-    const fmtUSD = (n, decimals = 0) =>
-      '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-
-    // =========================================================================
-    // RENDER FUNCTIONS
-    // =========================================================================
-    function renderLevels(levels) {
-      const container = document.getElementById('levelsLadder');
-      container.innerHTML = levels.map(l => `
-        <div class="flex items-center justify-between rounded-md border px-2.5 py-1.5 ${l.border} ${l.active ? 'ring-1 ring-[#f5b942]/60' : ''}">
-          <span class="truncate pr-2 ${l.active ? 'font-bold text-[#f5b942]' : 'text-slate-300'}">${l.label}</span>
-          <span class="font-bold shrink-0 ${l.color}">${fmtUSD(l.price, 2)}</span>
-        </div>
-      `).join('');
-    }
-
-    function renderPriceChart(series) {
-      const ctx = document.getElementById('priceChart').getContext('2d');
-      if (priceChartInstance) priceChartInstance.destroy();
-      priceChartInstance = new Chart(ctx, {
-        type: 'line',
-        data: {
-          labels: series.labels,
-          datasets: [
-            {
-              label: 'CME / GC Futures',
-              data: series.cme,
-              borderColor: '#38bdf8',
-              backgroundColor: 'rgba(56, 189, 248, 0.08)',
-              borderWidth: 2,
-              tension: 0.32,
-              pointRadius: 2,
-              pointHoverRadius: 5,
-              fill: false
-            },
-            {
-              label: 'Spot Gold',
-              data: series.spot,
-              borderColor: '#f5b942',
-              backgroundColor: 'rgba(245, 185, 66, 0.12)',
-              borderWidth: 2.5,
-              tension: 0.32,
-              pointRadius: 2.5,
-              pointHoverRadius: 6,
-              fill: true
-            },
-            {
-              label: 'Gamma Flip',
-              data: series.flip,
-              borderColor: '#f43f5e',
-              borderWidth: 1.8,
-              borderDash: [6, 5],
-              pointRadius: 0,
-              fill: false
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              backgroundColor: '#0b0f17',
-              borderColor: '#334155',
-              borderWidth: 1,
-              titleColor: '#f5b942',
-              bodyColor: '#e2e8f0',
-              padding: 10
-            }
-          },
-          scales: {
-            x: {
-              grid: { color: 'rgba(30, 41, 59, 0.55)' },
-              ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 }, maxTicksLimit: 10 }
-            },
-            y: {
-              position: 'right',
-              grid: { color: 'rgba(30, 41, 59, 0.55)' },
-              ticks: {
-                color: '#94a3b8',
-                font: { family: 'JetBrains Mono', size: 10 },
-                callback: v => '$' + Number(v).toLocaleString()
-              }
-            }
-          }
-        }
-      });
-    }
-
-    function renderStrikesChart(strikes) {
-      const ctx = document.getElementById('strikesChart').getContext('2d');
-      if (strikesChartInstance) strikesChartInstance.destroy();
-      strikesChartInstance = new Chart(ctx, {
-        type: 'bar',
-        data: {
-          labels: strikes.map(s => '$' + s.strike),
-          datasets: [
-            {
-              label: 'Bullish ($M)',
-              data: strikes.map(s => s.bull),
-              backgroundColor: '#10b981',
-              borderRadius: 4,
-              barThickness: 16
-            },
-            {
-              label: 'Bearish ($M)',
-              data: strikes.map(s => s.bear),
-              backgroundColor: '#f43f5e',
-              borderRadius: 4,
-              barThickness: 16
-            }
-          ]
-        },
-        options: {
-          indexAxis: 'y',
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              backgroundColor: '#0b0f17',
-              borderColor: '#334155',
-              borderWidth: 1,
-              callbacks: {
-                afterBody: (items) => {
-                  const s = strikes[items[0].dataIndex];
-                  return `Total: $${(s.bull + s.bear).toFixed(2)}M | Lots: ${s.lots.toLocaleString()}`;
-                }
-              }
-            }
-          },
-          scales: {
-            x: {
-              stacked: true,
-              grid: { color: 'rgba(30, 41, 59, 0.55)' },
-              ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 }, callback: v => '$' + v + 'M' }
-            },
-            y: {
-              stacked: true,
-              grid: { display: false },
-              ticks: { color: '#e2e8f0', font: { family: 'JetBrains Mono', size: 11, weight: '600' } }
-            }
-          }
-        }
-      });
-    }
-
-    function renderRvChart(vals = [1.77, 6.14, 13.65, 23.15]) {
-      const ctx = document.getElementById('rvChart').getContext('2d');
-      if (rvChartInstance) rvChartInstance.destroy();
-      rvChartInstance = new Chart(ctx, {
-        type: 'bar',
-        data: {
-          labels: ['RV 5m', 'RV 15m', 'RV 1h', 'RV 1d'],
-          datasets: [{
-            label: 'Realized Vol (%)',
-            data: vals,
-            backgroundColor: ['#38bdf8', '#10b981', '#f5b942', '#f43f5e'],
-            borderRadius: 6,
-            barPercentage: 0.62
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false },
-            tooltip: { backgroundColor: '#0b0f17', borderColor: '#334155', borderWidth: 1 }
-          },
-          scales: {
-            x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } } },
-            y: { grid: { color: 'rgba(30,41,59,0.55)' }, ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 }, callback: v => v + '%' } }
-          }
-        }
-      });
-    }
-
-    function renderWhaleTable() {
-      const query = document.getElementById('strikeSearch').value.trim().toLowerCase();
-      const filtered = whaleData.filter(t => {
-        const matchFilter =
-          currentFilter === 'ALL' ||
-          t.sentiment.toUpperCase() === currentFilter.toUpperCase() ||
-          t.contract.toLowerCase() === currentFilter.toLowerCase();
-        const matchStrike = !query || String(t.strike).toLowerCase().includes(query);
-        return matchFilter && matchStrike;
-      });
-
-      const tbody = document.getElementById('whaleTableBody');
-      tbody.innerHTML = filtered.map(t => {
-        const isBull = t.sentiment.toUpperCase() === 'BULLISH';
-        const urgencyColor = t.urgency >= 85 ? 'text-amber-300 bg-amber-500/15 border-amber-500/40'
-          : t.urgency >= 65 ? 'text-sky-300 bg-sky-500/10 border-sky-500/30'
-          : 'text-slate-300 bg-slate-800 border-slate-700';
-        return `
-          <tr class="hover:bg-[#172033]/80 transition">
-            <td class="px-3 py-2 text-slate-300 whitespace-nowrap">${t.time}</td>
-            <td class="px-3 py-2 text-sky-300 font-semibold whitespace-nowrap">${t.contract}</td>
-            <td class="px-3 py-2 text-slate-200 whitespace-nowrap">${t.type}</td>
-            <td class="px-3 py-2 whitespace-nowrap">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${isBull ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-rose-500/15 text-rose-400 border-rose-500/30'}">${t.sentiment}</span>
-            </td>
-            <td class="px-3 py-2 text-right font-bold text-[#f5b942] whitespace-nowrap">${fmtUSD(t.strike, 0)}</td>
-            <td class="px-3 py-2 text-right font-bold ${isBull ? 'text-emerald-400' : 'text-rose-400'} whitespace-nowrap">${fmtUSD(t.premium, 0)}</td>
-            <td class="px-3 py-2 text-right text-slate-200 whitespace-nowrap">${Number(t.lots).toLocaleString()}</td>
-            <td class="px-3 py-2 text-center whitespace-nowrap">
-              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${t.aggressor === 'ASK' ? 'bg-amber-500/15 text-amber-300' : 'bg-slate-700 text-slate-200'}">${t.aggressor}</span>
-            </td>
-            <td class="px-3 py-2 text-right text-slate-300 whitespace-nowrap">${fmtUSD(t.spot, 2)}</td>
-            <td class="px-3 py-2 text-right whitespace-nowrap">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${urgencyColor}">${t.urgency}</span>
-            </td>
-          </tr>
-        `;
-      }).join('');
-
-      document.getElementById('tapeCount').textContent = `Showing ${filtered.length} of ${whaleData.length} whale prints`;
-    }
-
-    // =========================================================================
-    // LIVE CSV UPLOAD PARSER (PapaParse)
-    // =========================================================================
-    function handleCsvRows(rows, fileName) {
-      try {
-        const clean = rows.filter(r => r && (r.spot_gold_price || r.premium_usd));
-        if (!clean.length) return;
-
-        let minSpot = Infinity, maxSpot = -Infinity, sumGap = 0, gapCount = 0;
-        let bullPrem = 0, bearPrem = 0, totalPrem = 0, shortGammaCount = 0;
-        const strikeMap = {};
-
-        clean.forEach(r => {
-          const spot = parseFloat(r.spot_gold_price);
-          const gap = parseFloat(r.gc_spot_gap);
-          const prem = parseFloat(r.premium_usd) || 0;
-          const lots = parseFloat(r.lot_size) || 0;
-          const sent = String(r.sentiment || '').toUpperCase();
-          const st = String(Math.round(parseFloat(r.strike) || 0));
-
-          if (!isNaN(spot)) { minSpot = Math.min(minSpot, spot); maxSpot = Math.max(maxSpot, spot); }
-          if (!isNaN(gap)) { sumGap += gap; gapCount++; }
-          totalPrem += prem;
-          if (sent.includes('BULL')) bullPrem += prem; else if (sent.includes('BEAR')) bearPrem += prem;
-          if (String(r.dealer_regime || '').toUpperCase().includes('SHORT')) shortGammaCount++;
-
-          if (st !== '0') {
-            if (!strikeMap[st]) strikeMap[st] = { strike: st, bull: 0, bear: 0, lots: 0 };
-            if (sent.includes('BULL')) strikeMap[st].bull += prem / 1e6;
-            else strikeMap[st].bear += prem / 1e6;
-            strikeMap[st].lots += lots;
-          }
-        });
-
-        const last = clean[clean.length - 1];
-        const lastSpot = parseFloat(last.spot_gold_price) || 0;
-        const lastCme = parseFloat(last.cme_gold_price) || 0;
-        const avgGap = gapCount ? sumGap / gapCount : 0;
-        const lastGap = parseFloat(last.gc_spot_gap) || avgGap;
-        const lastFlip = parseFloat(last.gamma_flip) || 0;
-        const lastGex = parseFloat(last.total_gex) || 0;
-
-        document.getElementById('sessionBadge').textContent =
-          `${fileName} • ${clean.length.toLocaleString()} Trades • $${(totalPrem / 1e6).toFixed(2)}M Flow`;
-        document.getElementById('kpiSpot').textContent = fmtUSD(lastSpot, 2);
-        document.getElementById('kpiSpotSub').textContent = `Range: ${fmtUSD(minSpot, 2)} – ${fmtUSD(maxSpot, 2)}`;
-        document.getElementById('kpiCme').textContent = fmtUSD(lastCme, 2);
-        document.getElementById('kpiCmeSub').textContent = `Avg Gap: $${avgGap.toFixed(2)} | Last: $${lastGap.toFixed(2)}`;
-        document.getElementById('kpiFlow').textContent = `$${(totalPrem / 1e6).toFixed(2)}M`;
-        document.getElementById('kpiFlowSub').innerHTML =
-          `<span class="text-[#10b981]">Bull $${(bullPrem / 1e6).toFixed(2)}M</span> / <span class="text-[#f43f5e]">Bear $${(bearPrem / 1e6).toFixed(2)}M</span>`;
-        document.getElementById('kpiRegime').textContent = last.dealer_regime || 'SHORT GAMMA';
-        document.getElementById('kpiRegimeSub').textContent =
-          `${((shortGammaCount / clean.length) * 100).toFixed(1)}% of trades | GEX: ${lastGex.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-        if (lastFlip) {
-          document.getElementById('kpiFlip').textContent = fmtUSD(lastFlip, 2);
-          document.getElementById('kpiFlipSub').textContent = `Dist: ${(lastSpot - lastFlip).toFixed(2)} | ${last.gamma_flip_scenario || ''}`;
-        }
-        if (last.regime_transition) document.getElementById('kpiAi').textContent = last.regime_transition;
-
-        // Top 12 strikes chart
-        const topStrikes = Object.values(strikeMap)
-          .sort((a, b) => (b.bull + b.bear) - (a.bull + a.bear))
-          .slice(0, 12)
-          .map(s => ({ ...s, bull: Number(s.bull.toFixed(2)), bear: Number(s.bear.toFixed(2)) }));
-        if (topStrikes.length) renderStrikesChart(topStrikes);
-
-        // Downsample price series for chart performance
-        const step = Math.max(1, Math.floor(clean.length / 60));
-        const sampled = clean.filter((_, idx) => idx % step === 0 || idx === clean.length - 1);
-        renderPriceChart({
-          labels: sampled.map(r => String(r.time_bd || '').slice(11, 16) || ''),
-          spot: sampled.map(r => parseFloat(r.spot_gold_price) || null),
-          cme: sampled.map(r => parseFloat(r.cme_gold_price) || null),
-          flip: sampled.map(r => parseFloat(r.gamma_flip) || null)
-        });
-
-        // Top 50 whale prints
-        whaleData = [...clean]
-          .sort((a, b) => (parseFloat(b.premium_usd) || 0) - (parseFloat(a.premium_usd) || 0))
-          .slice(0, 50)
-          .map(r => ({
-            time: r.time_bd || '',
-            contract: r.contract || '',
-            type: r.type || '',
-            sentiment: String(r.sentiment || '').toUpperCase(),
-            strike: parseFloat(r.strike) || 0,
-            premium: parseFloat(r.premium_usd) || 0,
-            lots: parseFloat(r.lot_size) || 0,
-            aggressor: String(r.aggressor_side || '').toUpperCase(),
-            spot: parseFloat(r.spot_gold_price) || 0,
-            urgency: Math.round(parseFloat(r.insider_urgency_score) || 0)
-          }));
-        renderWhaleTable();
-
-        const status = document.getElementById('uploadStatus');
-        status.textContent = `Loaded ${clean.length.toLocaleString()} rows`;
-        status.classList.remove('hidden');
-      } catch (err) {
-        console.error('CSV processing error:', err);
+  async function updateSpot() {
+    try {
+      const r = await fetch('/api/gold-price');
+      const d = await r.json();
+      if (d.price) {
+        liveSpot = Number(d.price);
+        document.getElementById('kpiSpot').textContent = '$' + liveSpot.toFixed(2);
+        const dist = liveSpot - GAMMA_FLIP;
+        document.getElementById('kpiFlipDist').textContent = `Dist: ${dist >= 0 ? '+' : ''}$${dist.toFixed(2)} | Transition`;
+        renderLadder();
+        draw();
       }
+    } catch (e) {}
+  }
+
+  async function loadOTL() {
+    const dot = document.getElementById('syncDot');
+    const txt = document.getElementById('syncText');
+    try {
+      const r = await fetch('/api/otl-bubbles');
+      const d = await r.json();
+      if (!d.ok) {
+        dot.classList.add('err');
+        txt.textContent = d.error || 'OTL Error';
+        return;
+      }
+      dot.classList.remove('err');
+      rawTrades = Array.isArray(d.trades) ? d.trades : [];
+      txt.textContent = `LIVE OTL • ${rawTrades.length} Trades`;
+      updateFlowKPI();
+      draw();
+    } catch (e) {
+      dot.classList.add('err');
+      txt.textContent = 'OTL Offline';
+    }
+  }
+
+  function updateFlowKPI() {
+    if (!rawTrades.length) return;
+    let bull = 0, bear = 0;
+    rawTrades.forEach(t => {
+      const p = Number(t.premium) || 0;
+      if (classify(t).bull) bull += p; else bear += p;
+    });
+    document.getElementById('kpiFlow').textContent = fmtP(bull + bear);
+    document.getElementById('kpiFlowSub').textContent = `Bull ${fmtP(bull)} / Bear ${fmtP(bear)}`;
+  }
+
+  function buildCandles(trades, tfMinutes) {
+    const ms = tfMinutes * 60 * 1000;
+    const buckets = new Map();
+    trades.forEach(t => {
+      const ts = new Date(t.timestamp).getTime();
+      const pr = parseFloat(t.underlying_price) || parseFloat(t.strike);
+      if (isNaN(ts) || isNaN(pr) || pr <= 0) return;
+      const b = Math.floor(ts / ms) * ms;
+      if (!buckets.has(b)) {
+        buckets.set(b, { time: b, open: pr, high: pr, low: pr, close: pr });
+      } else {
+        const c = buckets.get(b);
+        c.high = Math.max(c.high, pr);
+        c.low = Math.min(c.low, pr);
+        c.close = pr;
+      }
+    });
+    return [...buckets.values()].sort((a, b) => a.time - b.time);
+  }
+
+  function draw() {
+    const cv = document.getElementById('chartCanvas');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = cv.getBoundingClientRect();
+    cv.width = rect.width * dpr;
+    cv.height = rect.height * dpr;
+    const ctx = cv.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const W = rect.width, H = rect.height;
+
+    ctx.fillStyle = '#050912';
+    ctx.fillRect(0, 0, W, H);
+    plottedBubbles = [];
+
+    const tfMin = Number(document.getElementById('tfSelect').value) || 30;
+    const ff = document.getElementById('flowFilter').value;
+    const ef = document.getElementById('expFilter').value;
+    const minPrem = Number(document.getElementById('minPrem').value) || 0;
+
+    const trades = rawTrades.filter(t => {
+      const c = classify(t).code;
+      const ct = (t.contract_type || '').toLowerCase();
+      return (ff === 'ALL' || c === ff) && (ef === 'ALL' || ct.includes(ef)) && (Number(t.premium) || 0) >= minPrem;
+    }).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+    if (!trades.length) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '13px Consolas, monospace';
+      ctx.fillText('WAITING FOR LIVE OTL TRADES (/api/otl-bubbles)...', 24, H / 2);
+      return;
     }
 
-    // Event bindings
-    document.getElementById('csvUpload').addEventListener('change', e => {
-      const file = e.target.files[0];
-      if (!file) return;
-      Papa.parse(file, {
-        header: true,
-        skipEmptyLines: true,
-        complete: results => handleCsvRows(results.data, file.name)
+    const candles = buildCandles(trades, tfMin);
+    if (!candles.length) return;
+
+    const prices = candles.flatMap(c => [c.high, c.low]);
+    prices.push(GAMMA_FLIP, liveSpot);
+    const pMinRaw = Math.min(...prices.filter(p => Math.abs(p - liveSpot) < 220));
+    const pMaxRaw = Math.max(...prices.filter(p => Math.abs(p - liveSpot) < 220));
+    const minP = Math.floor((isFinite(pMinRaw) ? pMinRaw - 6 : liveSpot - 40) / 5) * 5;
+    const maxP = Math.ceil((isFinite(pMaxRaw) ? pMaxRaw + 6 : liveSpot + 40) / 5) * 5;
+
+    const padL = 16, padR = 66, padT = 20, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const minT = candles[0].time;
+    const maxT = candles[candles.length - 1].time + tfMin * 60 * 1000;
+    const toX = ts => padL + ((ts - minT) / Math.max(maxT - minT, 1)) * plotW;
+    const toY = pr => padT + ((maxP - pr) / Math.max(maxP - minP, 1)) * plotH;
+
+    // Grid + Price Axis
+    ctx.strokeStyle = 'rgba(148,163,184,0.12)';
+    ctx.fillStyle = '#64748b';
+    ctx.font = '10px Consolas, monospace';
+    for (let i = 0; i <= 6; i++) {
+      const y = padT + (i / 6) * plotH;
+      const val = maxP - (i / 6) * (maxP - minP);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      ctx.fillText('$' + val.toFixed(0), W - padR + 6, y + 3);
+    }
+
+    // Gamma Flip Dashed Line
+    if (GAMMA_FLIP >= minP && GAMMA_FLIP <= maxP) {
+      const gy = toY(GAMMA_FLIP);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(W - padR, gy); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillText('FLIP $' + GAMMA_FLIP.toFixed(1), padL + 6, gy - 4);
+    }
+
+    // Live Spot Line
+    if (liveSpot >= minP && liveSpot <= maxP) {
+      const sy = toY(liveSpot);
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.beginPath(); ctx.moveTo(padL, sy); ctx.lineTo(W - padR, sy); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(W - padR + 2, sy - 8, 60, 16);
+      ctx.fillStyle = '#070b14';
+      ctx.fillText(liveSpot.toFixed(1), W - padR + 6, sy + 3);
+    }
+
+    // Candlesticks
+    const cw = Math.max(4, Math.min(22, (plotW / Math.max(candles.length, 1)) * 0.62));
+    candles.forEach(c => {
+      const cx = toX(c.time + (tfMin * 60 * 1000) / 2);
+      const yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
+      const bull = c.close >= c.open;
+      const col = bull ? '#22c55e' : '#ef4444';
+
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(cx, yH); ctx.lineTo(cx, yL); ctx.stroke();
+
+      const bodyTop = Math.min(yO, yC);
+      const bodyH = Math.max(2, Math.abs(yC - yO));
+      ctx.fillStyle = col;
+      ctx.fillRect(cx - cw / 2, bodyTop, cw, bodyH);
+    });
+
+    // OTL Bubbles Overlaid on Candles
+    const maxPrem = Math.max(...trades.map(t => Number(t.premium) || 1), 150000);
+    [...trades].sort((a, b) => (Number(b.premium) || 0) - (Number(a.premium) || 0)).forEach(t => {
+      const ts = new Date(t.timestamp).getTime();
+      const pr = parseFloat(t.underlying_price) || parseFloat(t.strike);
+      if (isNaN(ts) || isNaN(pr) || pr < minP || pr > maxP) return;
+      const x = toX(ts), y = toY(pr);
+      const prem = Number(t.premium) || 0;
+      const r = Math.max(4, Math.min(24, Math.sqrt(prem / maxPrem) * 24));
+      const c = classify(t);
+
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = c.fill;
+      ctx.fill();
+      ctx.strokeStyle = c.col;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      plottedBubbles.push({ x, y, r, trade: t, code: c.code, col: c.col });
+    });
+
+    // Top Whale Bubble Labels
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 9px Consolas, monospace';
+    [...plottedBubbles].slice(0, 18).forEach(b => {
+      ctx.fillStyle = b.col;
+      ctx.fillText(fmtP(Number(b.trade.premium) || 0), b.x, Math.max(padT + 10, b.y - b.r - 3));
+    });
+    ctx.textAlign = 'left';
+
+    // Time Axis
+    ctx.fillStyle = '#64748b';
+    ctx.font = '10px Consolas, monospace';
+    for (let i = 0; i <= 5; i++) {
+      const x = padL + (plotW * i) / 5;
+      const dt = new Date(minT + (maxT - minT) * (i / 5));
+      ctx.fillText(dt.toISOString().substr(11, 5), Math.max(4, x - 14), H - 8);
+    }
+  }
+
+  // Hover Tooltip
+  const cv = document.getElementById('chartCanvas');
+  const tt = document.getElementById('tt');
+  cv.addEventListener('mousemove', e => {
+    const rect = cv.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const hit = [...plottedBubbles].reverse().find(b => Math.hypot(mx - b.x, my - b.y) <= b.r + 3);
+    if (hit) {
+      const t = hit.trade;
+      tt.style.display = 'block';
+      tt.style.left = (e.clientX + 12) + 'px';
+      tt.style.top = (e.clientY + 12) + 'px';
+      tt.innerHTML = `<b style="color:${hit.col}">${hit.code} · ${t.symbol || 'GC'}</b> (${t.contract_type || ''})<br>
+        Premium: <b>${fmtP(Number(t.premium) || 0)}</b> | Lots: <b>${t.size || '-'}</b><br>
+        Strike: <b>$${parseFloat(t.strike || 0).toFixed(0)}</b> | Ref: <b>$${parseFloat(t.underlying_price || 0).toFixed(2)}</b><br>
+        ${(t.timestamp || '').replace('T', ' ').substr(0, 19)} UTC`;
+    } else tt.style.display = 'none';
+  });
+  cv.addEventListener('mouseleave', () => tt.style.display = 'none');
+
+  async function sendSig(side) {
+    const st = document.getElementById('sigStatus');
+    st.textContent = 'Sending...';
+    try {
+      const r = await fetch('/api/send-signal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          side,
+          entry: document.getElementById('entry').value.trim(),
+          sl: document.getElementById('sl').value.trim(),
+          tp1: document.getElementById('tp1').value.trim(),
+          tp2: document.getElementById('tp2').value.trim(),
+          note: document.getElementById('note').value.trim()
+        })
       });
-    });
+      const d = await r.json();
+      st.textContent = d.ok ? '✅ Channel-e pathano hoyeche!' : '❌ ' + (d.error || d.description);
+    } catch (e) {
+      st.textContent = '❌ Network error';
+    }
+  }
 
-    document.querySelectorAll('#tapeFilters .filter-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('#tapeFilters .filter-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentFilter = btn.dataset.filter;
-        renderWhaleTable();
-      });
-    });
-
-    document.getElementById('strikeSearch').addEventListener('input', renderWhaleTable);
-
-    // Initialize dashboard immediately with preloaded 2026-12-16 data
-    window.addEventListener('DOMContentLoaded', () => {
-      renderLevels(INITIAL_LEVELS);
-      renderPriceChart(INITIAL_SERIES);
-      renderStrikesChart(INITIAL_STRIKES);
-      renderRvChart();
-      renderWhaleTable();
-    });
-  </script>
+  renderLadder();
+  tickClock();
+  updateSpot();
+  loadOTL();
+  setInterval(tickClock, 1000);
+  setInterval(updateSpot, 5000);
+  setInterval(loadOTL, 60000);
+  window.addEventListener('resize', draw);
+</script>
 </body>
 </html>
