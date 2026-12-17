@@ -111,7 +111,7 @@ async def webhook(request: Request):
 
 # ================= AUTO SIGNAL & BREAKEVEN ENGINE =================
 AUTO_ENABLED = os.getenv("AUTO_SIGNAL_ENABLED", "true").lower() == "true"
-CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "30"))   # seconds
+CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))   # seconds
 COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))      # 15 min after close
 ZONE_TOLERANCE = 3.50   # Key level-er ±$3.50 moddhe zone detect korbe
 SL_POINTS = 7.00        # Default SL distance ($)
