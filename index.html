@@ -36,6 +36,7 @@
   .btn.active-amber { border-color: #f59e0b; color: #fbbf24; background: rgba(245,158,11,0.12); }
   .btn.active-purple { border-color: #a855f7; color: #c084fc; background: rgba(168,85,247,0.12); }
   .btn.active-green { border-color: #22c55e; color: #4ade80; background: rgba(34,197,94,0.12); }
+  .btn.active-cyan { border-color: #22d3ee; color: #67e8f9; background: rgba(34,211,238,0.12); }
   .btn-green { background: #0f3d23; color: #4ade80; border-color: #16a34a; }
   .btn-green:hover { background: #14532d; }
 
@@ -179,6 +180,7 @@
     <div class="hdr-actions">
       <button class="btn active-green" id="profileToggleBtn" onclick="toggleOpt('profile')">Profile: ON</button>
       <button class="btn active-purple" id="emaToggleBtn" onclick="toggleOpt('ema')">EMA 9/21: ON</button>
+      <button class="btn active-cyan" id="sma200ToggleBtn" onclick="toggleOpt('sma200')">SMA 200: ON</button>
       <button class="btn active" id="levelsToggleBtn" onclick="toggleOpt('levels')">Levels: ON</button>
       <button class="btn active-amber" id="liqToggleBtn" onclick="toggleOpt('liq')">Liquidity: ON</button>
       <button class="btn active" id="otlToggleBtn" onclick="toggleOpt('otl')">OTL: ON</button>
@@ -252,7 +254,7 @@
           <span><span class="leg-dot" style="background:#002e8a;border:2px solid #3b82f6"></span><span style="color:#60a5fa">HEDGE (SP/SC)</span></span>
           <span style="color:#c084fc">— EMA9</span>
           <span style="color:#fbbf24">— EMA21</span>
-          <span style="color:#38bdf8">— CVD</span>
+          <span style="color:#22d3ee">— SMA200</span>
           <span id="viewInfo" style="color:#22c55e;margin-left:auto">LIVE</span>
         </div>
         <div class="chart-box">
@@ -346,7 +348,7 @@
   let dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
 
-  const OPTS = { profile: true, ema: true, levels: true, liq: true, otl: true };
+  const OPTS = { profile: true, ema: true, sma200: true, levels: true, liq: true, otl: true };
 
   const KEY_LEVELS = [
     { label: 'Ask Wall', short: 'ASK WALL', price: 3800.00, cls: 'wall-ask', color: '#ef4444', dash: [6, 4] },
@@ -354,7 +356,7 @@
     { label: '1D EM Max', short: 'EM MAX', price: 3739.98, cls: '', color: '#94a3b8', dash: [3, 4] },
     { label: 'Max Pain / POC', short: 'POC', price: 3700.00, cls: 'poc', color: '#38bdf8', dash: [6, 3] },
     { label: 'Gamma Flip', short: 'FLIP', price: 3679.50, cls: 'flip', color: '#f43f5e', dash: [] },
-    { label: 'Spot Gold', short: 'SPOT', price: 3670.31, cls: 'spot', color: '#f59e0b', dash: [3, 3], isSpot: true },
+    { label: 'Spot Gold', short: 'SPOT', price: 3673.57, cls: 'spot', color: '#f59e0b', dash: [3, 3], isSpot: true },
     { label: 'GEX Lower', short: 'GEX LOW', price: 3650.00, cls: '', color: '#fb923c', dash: [4, 4] },
     { label: 'VAL (1DTE)', short: 'VAL', price: 3640.00, cls: 'va', color: '#a855f7', dash: [5, 4] },
     { label: 'GEX Main', short: 'GEX MAIN', price: 3635.00, cls: '', color: '#facc15', dash: [6, 4] },
@@ -396,6 +398,7 @@
     const map = {
       profile: { id: 'profileToggleBtn', label: 'Profile', cls: 'active-green' },
       ema:     { id: 'emaToggleBtn', label: 'EMA 9/21', cls: 'active-purple' },
+      sma200:  { id: 'sma200ToggleBtn', label: 'SMA 200', cls: 'active-cyan' },
       levels:  { id: 'levelsToggleBtn', label: 'Levels', cls: 'active' },
       liq:     { id: 'liqToggleBtn', label: 'Liquidity', cls: 'active-amber' },
       otl:     { id: 'otlToggleBtn', label: 'OTL', cls: 'active' }
@@ -476,6 +479,17 @@
       const val = i === 0 ? arr[i] : arr[i] * k + prev * (1 - k);
       out.push(val);
       prev = val;
+    }
+    return out;
+  }
+
+  function calcSMA(arr, period) {
+    const out = new Array(arr.length).fill(null);
+    let sum = 0;
+    for (let i = 0; i < arr.length; i++) {
+      sum += arr[i];
+      if (i >= period) sum -= arr[i - period];
+      if (i >= period - 1) out[i] = sum / period;
     }
     return out;
   }
@@ -710,6 +724,7 @@
     const closesAll = rawCandles.map(c => c.close + priceOffset);
     const ema9All = calcEMA(closesAll, 9);
     const ema21All = calcEMA(closesAll, 21);
+    const sma200All = calcSMA(closesAll, 200);
 
     const allCandles = rawCandles.map((c, idx) => {
       const vol = c.vol || 0;
@@ -720,7 +735,7 @@
       return {
         time: c.time, open: c.open + priceOffset, high: c.high + priceOffset,
         low: c.low + priceOffset, close: c.close + priceOffset,
-        ema9: ema9All[idx], ema21: ema21All[idx],
+        ema9: ema9All[idx], ema21: ema21All[idx], sma200: sma200All[idx],
         vol, buyVol, sellVol, delta, cvd
       };
     });
@@ -816,11 +831,9 @@
       const binList = Object.values(bins);
       const maxTotal = Math.max(...binList.map(b => b.total), 1);
 
-      // Find strongest BUY (+delta) and SELL (-delta) Entry Zones
       const bestBuy = binList.filter(b => b.delta > 0).sort((a, b) => b.delta - a.delta)[0];
       const bestSell = binList.filter(b => b.delta < 0).sort((a, b) => a.delta - b.delta)[0];
 
-      // Draw full-width faint bands for BEST BUY & BEST SELL Entry Zones
       if (bestBuy) {
         const yTop = toY(bestBuy.price + binSize);
         const yBot = toY(bestBuy.price);
@@ -851,7 +864,6 @@
         drawPill(ctx, `★ SELL ZONE $${(bestSell.price + binSize/2).toFixed(1)} (${fmtP(bestSell.delta)})`, PAD_L + 150, midY, 'rgba(32,8,10,0.92)', '#ef4444', '#f87171', 'left');
       }
 
-      // Draw Left-Side Stacked Horizontal Profile Bars
       const maxBarW = Math.min(138, plotW * 0.16);
       binList.forEach(b => {
         const yTop = toY(b.price + binSize) + 1;
@@ -878,7 +890,6 @@
           xCur += wHedge;
         }
 
-        // Row Net Delta label on large rows
         if (h >= 10 && b.total >= maxTotal * 0.22) {
           const dStr = (b.delta >= 0 ? '+' : '') + fmtP(b.delta).replace('$', '');
           ctx.fillStyle = b.delta >= 0 ? '#4ade80' : '#f87171';
@@ -918,6 +929,24 @@
         ctx.beginPath(); ctx.moveTo(PAD_L, y); ctx.lineTo(W - PAD_R, y); ctx.stroke(); ctx.restore();
         drawPill(ctx, `${lvl.short} $${lvl.price.toFixed(0)}`, W - PAD_R - 6, y - 9, 'rgba(4,7,13,0.92)', lvl.color, lvl.color, 'right');
       });
+    }
+
+    // SMA 200
+    if (OPTS.sma200 && candles.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.0;
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      let started = false;
+      candles.forEach((c, i) => {
+        if (c.sma200 === null) return;
+        const x = toXGlobal(visStart + i), y = toY(c.sma200);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else ctx.lineTo(x, y);
+      });
+      if (started) ctx.stroke();
+      ctx.restore();
     }
 
     // EMA 9 & EMA 21
@@ -1019,17 +1048,15 @@
       drawPill(ctx, `$${curPrice.toFixed(2)}`, W - PAD_R + 2, toY(curPrice), '#f59e0b', '#f59e0b', '#05080f', 'left', 5, 16);
     }
 
-    // Bottom Sub-Panel
+    // Bottom Sub-Panel: Volume × Delta (CVD line removed)
     ctx.strokeStyle = '#162032'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(PAD_L, subTop); ctx.lineTo(W - PAD_R, subTop); ctx.stroke();
     ctx.fillStyle = '#64748b'; ctx.font = 'bold 9px Consolas, monospace';
-    ctx.fillText('VOLUME × DELTA  |  CVD LINE', PAD_L + 4, subTop + 12);
+    ctx.fillText('VOLUME × DELTA', PAD_L + 4, subTop + 12);
 
     if (candles.length > 0) {
       const maxVol = Math.max(...candles.map(c => c.vol || 0), 0.1);
       const maxAbsDelta = Math.max(...candles.map(c => Math.abs(c.delta)), 0.05);
-      const cvdVals = candles.map(c => c.cvd);
-      const minCvd = Math.min(...cvdVals), maxCvd = Math.max(...cvdVals);
       const zeroY = subTop + SUB_H * 0.64;
 
       candles.forEach((c, i) => {
@@ -1047,18 +1074,7 @@
       ctx.strokeStyle = 'rgba(148,163,184,0.22)';
       ctx.beginPath(); ctx.moveTo(PAD_L, zeroY); ctx.lineTo(W - PAD_R, zeroY); ctx.stroke();
 
-      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      candles.forEach((c, i) => {
-        const cx = toXGlobal(visStart + i);
-        const cy = subTop + 16 + ((maxCvd - c.cvd) / Math.max(maxCvd - minCvd, 0.01)) * (SUB_H - 22);
-        if (i === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
-      });
-      ctx.stroke();
-
-      ctx.fillStyle = '#38bdf8'; ctx.font = '9.5px Consolas, monospace';
-      ctx.fillText('CVD ' + (cvdVals[cvdVals.length - 1] >= 0 ? '+' : '') + cvdVals[cvdVals.length - 1].toFixed(1), W - PAD_R + 7, subTop + 18);
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = '#64748b'; ctx.font = '9.5px Consolas, monospace';
       ctx.fillText('Δ 0.0', W - PAD_R + 7, zeroY + 3);
     }
 
@@ -1192,7 +1208,7 @@
         O: $${c.open.toFixed(2)} · H: $${c.high.toFixed(2)}<br>
         L: $${c.low.toFixed(2)} · C: $${c.close.toFixed(2)}<br>
         <span style="color:#4ade80">Buy: ${c.buyVol.toFixed(2)}</span> · <span style="color:#f87171">Sell: ${c.sellVol.toFixed(2)}</span><br>
-        <b style="color:${dCol}">Delta: ${c.delta >= 0 ? '+' : ''}${c.delta.toFixed(2)}</b> · CVD: ${c.cvd >= 0 ? '+' : ''}${c.cvd.toFixed(2)}`;
+        <b style="color:${dCol}">Delta: ${c.delta >= 0 ? '+' : ''}${c.delta.toFixed(2)}</b>`;
       return;
     }
     tt.style.display = 'none';
