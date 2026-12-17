@@ -115,7 +115,7 @@
     </div>
     <div class="hdr-actions">
       <button class="btn active" id="levelsToggleBtn" onclick="toggleLevels()">Levels: ON</button>
-      <button class="btn" onclick="loadOTL(); loadKlines();">↻ Refresh</button>
+      <button class="btn" onclick="loadOTL(); loadKlines(); loadCME();">↻ Refresh</button>
       <button class="btn btn-green" onclick="toggleBot()">@GoldFXZbot</button>
     </div>
   </header>
@@ -127,7 +127,7 @@
         <div class="kpi-val gold mono" id="kpiSpot">$---.--</div>
         <div class="kpi-sub mono" id="kpiRange">Range: loading...</div>
       </div>
-    <div class="card">
+      <div class="card">
         <div class="kpi-label">CME / GC Futures (Delayed)</div>
         <div class="kpi-val blue mono" id="kpiCme">$---.--</div>
         <div class="kpi-sub mono" id="kpiCmeSub">Basis / Gap: loading...</div>
@@ -161,21 +161,21 @@
               <option value="30m">M30 (30m)</option>
               <option value="1h">H1 (1h)</option>
             </select>
-            <select id="flowFilter" onchange="draw()">
+            <select id="flowFilter" onchange="scheduleDraw()">
               <option value="ALL">ALL FLOW</option>
               <option value="LC">LC (Bull Call)</option>
               <option value="SP">SP (Bull Put)</option>
               <option value="LP">LP (Bear Put)</option>
               <option value="SC">SC (Bear Call)</option>
             </select>
-            <select id="expFilter" onchange="draw()">
+            <select id="expFilter" onchange="scheduleDraw()">
               <option value="ALL">ALL EXP</option>
               <option value="monthly">MONTHLY</option>
               <option value="weekly">WEEKLY</option>
               <option value="0dte">0DTE</option>
               <option value="1dte">1DTE</option>
             </select>
-            <input type="number" id="minPrem" value="90000" step="50000" style="width:82px" onchange="draw()" title="Min Premium $" />
+            <input type="number" id="minPrem" value="90000" step="50000" style="width:82px" onchange="scheduleDraw()" title="Min Premium $" />
           </div>
         </div>
         <div class="legend mono">
@@ -221,6 +221,7 @@
 <script>
   const GAMMA_FLIP = 3679.50;
   let liveSpot = null;
+  let cmePrice = null;
   let rawCandles = [];
   let priceOffset = 0;
   let rawTrades = [];
@@ -271,10 +272,10 @@
   function classify(t) {
     const isCall = (t.instrument_class || '').toUpperCase() === 'C';
     const isLong = (t.side || '').toUpperCase() === 'LONG';
-    if (isLong && isCall) return { code: 'LC', col: '#38bdf8', fill: 'rgba(56,189,248,0.40)', glow: 'rgba(56,189,248,0.75)', bull: true };
-    if (!isLong && !isCall) return { code: 'SP', col: '#00e676', fill: 'rgba(0,230,118,0.38)', glow: 'rgba(0,230,118,0.75)', bull: true };
-    if (isLong && !isCall) return { code: 'LP', col: '#ff9100', fill: 'rgba(255,145,0,0.42)', glow: 'rgba(255,145,0,0.75)', bull: false };
-    return { code: 'SC', col: '#ff3d57', fill: 'rgba(255,61,87,0.42)', glow: 'rgba(255,61,87,0.75)', bull: false };
+    if (isLong && isCall) return { code: 'LC', col: '#38bdf8', fill: 'rgba(56,189,248,0.40)', bull: true };
+    if (!isLong && !isCall) return { code: 'SP', col: '#00e676', fill: 'rgba(0,230,118,0.38)', bull: true };
+    if (isLong && !isCall) return { code: 'LP', col: '#ff9100', fill: 'rgba(255,145,0,0.42)', bull: false };
+    return { code: 'SC', col: '#ff3d57', fill: 'rgba(255,61,87,0.42)', bull: false };
   }
 
   function fmtP(v) {
@@ -302,11 +303,20 @@
     }));
   }
 
+  function updateBasis() {
+    if (cmePrice !== null && liveSpot !== null) {
+      const gap = cmePrice - liveSpot;
+      document.getElementById('kpiCmeSub').textContent =
+        `Gap (GC - Spot): ${gap >= 0 ? '+' : ''}$${gap.toFixed(2)} | GC=F`;
+    }
+  }
+
   function updateKPIPriceDisplay(syncedPrice) {
     document.getElementById('kpiSpot').textContent = '$' + syncedPrice.toFixed(2);
     const dist = syncedPrice - GAMMA_FLIP;
     document.getElementById('kpiFlipDist').textContent = `Dist: ${dist >= 0 ? '+' : ''}$${dist.toFixed(2)} | Transition`;
     KEY_LEVELS.find(k => k.isSpot).price = syncedPrice;
+    updateBasis();
   }
 
   function connectWS(tf) {
@@ -352,7 +362,7 @@
 
     ws.onerror = () => {
       dot.className = 'dot err';
-      txt.textContent = `WS Reconnecting...`;
+      txt.textContent = 'WS Reconnecting...';
     };
 
     ws.onclose = () => {
@@ -412,8 +422,6 @@
     } catch (e) {}
   }
 
- let cmePrice = null;
-
   async function loadCME() {
     try {
       const r = await fetch('/api/cme-gold');
@@ -430,13 +438,6 @@
     }
   }
 
-  function updateBasis() {
-    if (cmePrice !== null && liveSpot !== null) {
-      const gap = cmePrice - liveSpot;
-      document.getElementById('kpiCmeSub').textContent =
-        `Gap (GC - Spot): ${gap >= 0 ? '+' : ''}$${gap.toFixed(2)} | GC=F`;
-    }
-  }
   async function loadOTL() {
     const dot = document.getElementById('syncDot');
     const txt = document.getElementById('syncText');
@@ -489,7 +490,7 @@
 
   // Fixed institutional dollar scale: small orders stay small, whales look big
   function bubbleRadius(prem) {
-    const BENCHMARK = 1000000; // $1M whale benchmark
+    const BENCHMARK = 1000000;
     const r = Math.sqrt(Math.max(prem, 0) / BENCHMARK) * 26;
     return Math.max(5.5, Math.min(26, r));
   }
@@ -498,10 +499,14 @@
     const cv = document.getElementById('chartCanvas');
     const dpr = window.devicePixelRatio || 1;
     const rect = cv.getBoundingClientRect();
-    cv.width = rect.width * dpr;
-    cv.height = rect.height * dpr;
+    const tw = Math.round(rect.width * dpr);
+    const th = Math.round(rect.height * dpr);
+    if (cv.width !== tw || cv.height !== th) {
+      cv.width = tw;
+      cv.height = th;
+    }
     const ctx = cv.getContext('2d');
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const W = rect.width, H = rect.height;
 
     ctx.fillStyle = '#04070e';
@@ -543,7 +548,7 @@
       ctx.fillText('$' + val.toFixed(2), W - padR + 6, y + 3.5);
     }
 
-    // Draw Key Levels cleanly (labels tucked neatly on right side)
+    // Draw Key Levels cleanly
     if (showLevels) {
       KEY_LEVELS.forEach(lvl => {
         if (lvl.isSpot || lvl.price < minP || lvl.price > maxP) return;
@@ -588,7 +593,7 @@
     ctx.restore();
     drawPill(ctx, `$${curPrice.toFixed(2)}`, W - padR + 2, sy, '#f59e0b', '#f59e0b', '#060a12', 'left');
 
-    // Proportional Bold OTL Bubbles
+    // Proportional Bold OTL Bubbles (no heavy shadowBlur for ultra-smooth FPS)
     const ff = document.getElementById('flowFilter').value;
     const ef = document.getElementById('expFilter').value;
     const minPrem = Number(document.getElementById('minPrem').value) || 0;
@@ -616,9 +621,6 @@
       const r = bubbleRadius(prem);
       const c = classify(t);
 
-      ctx.save();
-      ctx.shadowColor = c.glow;
-      ctx.shadowBlur = prem >= 400000 ? 12 : 6;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = c.fill;
@@ -626,7 +628,6 @@
       ctx.lineWidth = prem >= 400000 ? 2.6 : 1.9;
       ctx.strokeStyle = c.col;
       ctx.stroke();
-      ctx.restore();
 
       ctx.beginPath();
       ctx.arc(x, y, 1.8, 0, Math.PI * 2);
@@ -719,10 +720,10 @@
   loadKlines();
   updateSpotOffset();
   loadOTL();
+  loadCME();
   setInterval(tickClock, 1000);
   setInterval(updateSpotOffset, 5000);
   setInterval(loadOTL, 20000);
- loadCME();
   setInterval(loadCME, 60000);
   window.addEventListener('resize', scheduleDraw);
 </script>
