@@ -131,15 +131,15 @@ TP2_POINTS = 20.00      # Default TP2 distance ($)
 BE_TRIGGER = 5.00       # +$5 profit-e gelei Breakeven update jabe
 
 KEY_ZONES = [
-    {"name": "Implied Bid Wall", "price": 3600.0, "type": "BUY"},
-    {"name": "GEX Main",         "price": 3635.0, "type": "BUY"},
-    {"name": "VAL (1DTE)",       "price": 3640.0, "type": "BUY"},
-    {"name": "GEX Lower",        "price": 3650.0, "type": "BUY"},
+    {"name": "Implied Bid Wall", "price": 3600.0, "type": "BOTH"},
+    {"name": "GEX Main",         "price": 3635.0, "type": "BOTH"},
+    {"name": "VAL (1DTE)",       "price": 3640.0, "type": "BOTH"},
+    {"name": "GEX Lower",        "price": 3650.0, "type": "BOTH"},
     {"name": "Gamma Flip",       "price": 3679.5, "type": "BOTH"},
     {"name": "Max Pain / POC",   "price": 3700.0, "type": "BOTH"},
-    {"name": "EM Max",           "price": 3740.0, "type": "SELL"},
-    {"name": "VAH (1DTE)",       "price": 3760.0, "type": "SELL"},
-    {"name": "Implied Ask Wall", "price": 3800.0, "type": "SELL"},
+    {"name": "EM Max",           "price": 3740.0, "type": "BOTH"},
+    {"name": "VAH (1DTE)",       "price": 3760.0, "type": "BOTH"},
+    {"name": "Implied Ask Wall", "price": 3800.0, "type": "BOTH"},
 ]
 
 auto_state = {
@@ -193,9 +193,9 @@ def calc_bias_from_trades(trades: list):
             bull += prem
         else:
             bear += prem
-    if bull > bear * 1.15:
+    if bull > bear * 1.05:
         return "BULL", bull, bear
-    if bear > bull * 1.15:
+    if bear > bull * 1.05:
         return "BEAR", bull, bear
     return "NEUTRAL", bull, bear
 
@@ -515,7 +515,7 @@ def toggle_auto_signal():
         save_state()
         return {"ok": True, "enabled": auto_state["enabled"]}
 
-@app.post("/api/auto-reset")
+@app.get("/api/auto-reset")
 def reset_auto_trade():
     with state_lock:
         auto_state["active_trade"] = None
