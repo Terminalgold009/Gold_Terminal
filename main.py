@@ -523,7 +523,43 @@ def reset_auto_trade():
         save_state()
         return {"ok": True, "message": "Active trade cleared."}
 # ========================================================================
+# ================= OPTION B: OTL QUANT & CONTRACT ENDPOINTS =================
+def _fetch_otl(path: str, timeout: int = 12):
+    if not OTL_COOKIE:
+        return {"ok": False, "error": "OTL_COOKIE set kora hoyni."}
+    url = f"https://live.otldata.com/api/options/{path}"
+    headers = {
+        "Cookie": OTL_COOKIE,
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/json",
+        "Referer": "https://live.otldata.com/options/chart"
+    }
+    try:
+        r = requests.get(url, headers=headers, timeout=timeout)
+        if r.status_code == 401:
+            return {"ok": False, "error": "OTL Cookie expired (401)."}
+        if r.status_code != 200:
+            return {"ok": False, "error": f"OTL HTTP {r.status_code}"}
+        return {"ok": True, "data": r.json()}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
 
+@app.get("/api/otl-contracts")
+def get_otl_contracts():
+    return _fetch_otl("active-contracts")
+
+@app.get("/api/otl-snapshots")
+def get_otl_snapshots(hours: int = 1, limit: int = 1):
+    return _fetch_otl(f"snapshots?hours={hours}&limit={limit}")
+
+@app.get("/api/otl-chart-data/{contract}")
+def get_otl_chart_data(contract: str, hours: int = 0, candles: int = 0):
+    return _fetch_otl(f"chart-data/{contract}?hours={hours}&candles={candles}", timeout=20)
+
+@app.get("/api/otl-profile/{contract}")
+def get_otl_profile(contract: str, hours: int = 0):
+    return _fetch_otl(f"profile/{contract}?hours={hours}")
+# ============================================================================
 @app.get("/")
 def dashboard():
     return FileResponse("index.html")
