@@ -575,20 +575,14 @@ def reset_auto_trade():
         return {"ok": True, "message": "Active trade cleared."}
 # ========================================================================
 # ================= OPTION B: OTL QUANT & CONTRACT ENDPOINTS =================
-def def _fetch_otl(path: str, timeout: int = 12):     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:         return {"ok": False, "error": "OTL credentials set kora hoyni."}     url = f"https://live.otldata.com/api/options/{path}"     try:         r = otl_get(url, timeout=timeout)         if r.status_code == 401:             return {"ok": False, "error": "OTL login/cookie failed (401)."}         if r.status_code != 200:             return {"ok": False, "error": f"OTL HTTP {r.status_code}"}         return {"ok": True, "data": r.json()}     except Exception as e:         return {"ok": False, "error": str(e)}(path: str, timeout: int = 12):
-    if not OTL_COOKIE:
-        return {"ok": False, "error": "OTL_COOKIE set kora hoyni."}
+def _fetch_otl(path: str, timeout: int = 12):
+    if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
+        return {"ok": False, "error": "OTL credentials set kora hoyni."}
     url = f"https://live.otldata.com/api/options/{path}"
-    headers = {
-        "Cookie": OTL_COOKIE,
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "application/json",
-        "Referer": "https://live.otldata.com/options/chart"
-    }
     try:
-        r = requests.get(url, headers=headers, timeout=timeout)
+        r = otl_get(url, timeout=timeout)
         if r.status_code == 401:
-            return {"ok": False, "error": "OTL Cookie expired (401)."}
+            return {"ok": False, "error": "OTL login/cookie failed (401)."}
         if r.status_code != 200:
             return {"ok": False, "error": f"OTL HTTP {r.status_code}"}
         return {"ok": True, "data": r.json()}
