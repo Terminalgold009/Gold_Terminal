@@ -14,6 +14,63 @@ BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 OTL_COOKIE = os.getenv("OTL_COOKIE", "")
+OTL_EMAIL = os.getenv("OTL_EMAIL", "")
+OTL_PASSWORD = os.getenv("OTL_PASSWORD", "")
+
+otl_session = requests.Session()
+otl_login_lock = threading.Lock()
+otl_last_login_at = 0
+
+def otl_auto_login(force: bool = False) -> bool:
+    global otl_last_login_at
+    if not OTL_EMAIL or not OTL_PASSWORD:
+        return False
+    with otl_login_lock:
+        if not force and time.time() - otl_last_login_at < 30:
+            return True
+        try:
+            r = otl_session.post(
+                "https://my.otldata.com/signin",
+                data={
+                    "next": "https://live.otldata.com/",
+                    "email": OTL_EMAIL,
+                    "password": OTL_PASSWORD,
+                },
+                headers={
+                    "User-Agent": "Mozilla/5.0",
+                    "Referer": "https://my.otldata.com/signin?next=https%3A%2F%2Flive.otldata.com%2F",
+                },
+                timeout=15,
+                allow_redirects=True,
+            )
+            if "otl_sso" in otl_session.cookies.get_dict():
+                otl_last_login_at = time.time()
+                print("OTL auto-login success!")
+                return True
+            print("OTL auto-login failed: status", r.status_code)
+            return False
+        except Exception as e:
+            print("OTL auto-login error:", e)
+            return False
+
+def otl_get(url: str, timeout: int = 12):
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/json",
+        "Referer": "https://live.otldata.com/options/chart",
+    }
+    if not otl_session.cookies.get("otl_sso"):
+        if OTL_EMAIL and OTL_PASSWORD:
+            otl_auto_login(force=True)
+        elif OTL_COOKIE:
+            headers["Cookie"] = OTL_COOKIE
+
+    r = otl_session.get(url, headers=headers, timeout=timeout)
+    if r.status_code == 401 and OTL_EMAIL and OTL_PASSWORD:
+        if otl_auto_login(force=True):
+            headers.pop("Cookie", None)
+            r = otl_session.get(url, headers=headers, timeout=timeout)
+    return r
 OTL_MIN_PREMIUM = os.getenv("OTL_MIN_PREMIUM", "90000")
 WHALE_ENABLED = os.getenv("WHALE_ALERT_ENABLED", "true").lower() == "true"
 WHALE_MIN_PREMIUM = float(os.getenv("WHALE_MIN_PREMIUM", "200000"))
@@ -67,7 +124,7 @@ def get_cme_gold():
         return {"ok": False, "error": str(e)}
 
 @app.get("/api/otl-bubbles")
-def get_otl_bubbles():
+def @app.get("/api/otl-bubbles") def get_otl_bubbles():     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:         return {"ok": False, "error": "OTL_EMAIL/OTL_PASSWORD ba OTL_COOKIE set kora hoyni.", "trades": []}     url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=200"     try:         r = otl_get(url, timeout=10)         if r.status_code == 401:             return {"ok": False, "error": "OTL login/cookie failed (401). Email/Password check korun.", "trades": []}         if r.status_code != 200:             return {"ok": False, "error": f"OTL HTTP {r.status_code}", "trades": []}         return {"ok": True, "trades": r.json()}     except Exception as e:         return {"ok": False, "error": str(e), "trades": []}:
     if not OTL_COOKIE:
         return {"ok": False, "error": "OTL_COOKIE Render Environment Variables-e set kora hoyni.", "trades": []}
     url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=200"
