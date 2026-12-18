@@ -594,14 +594,29 @@
       return `<div class="tape-row ${cls}"><span>${dt} ${lbl}</span><span>$${(w.rawPrice + priceOffset).toFixed(2)}</span><b>${fmtP(w.usd)}</b></div>`;
     }).join('');
   }
-
-  async function loadDepth() {
+async function loadDepth() {
     try {
-      const r = await fetch('https://api.binance.com/api/v3/depth?symbol=PAXGUSDT&limit=20');
+      const r = await fetch('https://api.binance.com/api/v3/depth?symbol=PAXGUSDT&limit=100');
       const d = await r.json();
       if (!Array.isArray(d.bids) || !Array.isArray(d.asks)) return;
-      depthBids = d.bids.map(b => ({ price: parseFloat(b[0]), qty: parseFloat(b[1]), usd: parseFloat(b[0]) * parseFloat(b[1]) }));
-      depthAsks = d.asks.map(a => ({ price: parseFloat(a[0]), qty: parseFloat(a[1]), usd: parseFloat(a[0]) * parseFloat(a[1]) }));
+
+      const binDepth = (levels, binSize = 1.0) => {
+        const map = {};
+        levels.forEach(item => {
+          const p = parseFloat(item[0]);
+          const q = parseFloat(item[1]);
+          const usd = p * q;
+          const bPrice = Math.floor(p / binSize) * binSize;
+          if (!map[bPrice]) map[bPrice] = { price: bPrice, qty: 0, usd: 0 };
+          map[bPrice].qty += q;
+          map[bPrice].usd += usd;
+        });
+        return Object.values(map);
+      };
+
+      depthBids = binDepth(d.bids, 1.0).sort((a, b) => b.price - a.price);
+      depthAsks = binDepth(d.asks, 1.0).sort((a, b) => a.price - b.price);
+
       const topBid = [...depthBids].sort((a, b) => b.usd - a.usd)[0];
       const topAsk = [...depthAsks].sort((a, b) => b.usd - a.usd)[0];
       if (topBid) document.getElementById('statBidWall').textContent = `$${(topBid.price + priceOffset).toFixed(1)} (${fmtP(topBid.usd)})`;
@@ -609,6 +624,7 @@
       scheduleDraw();
     } catch (e) {}
   }
+
 
   async function loadKlines() {
     const tf = currentTF;
@@ -1078,26 +1094,102 @@
       }
     }
 
-    // Order Book Liquidity Bars
-    if (OPTS.liq && (depthBids.length || depthAsks.length)) {
-      const maxUsd = Math.max(...depthBids.map(b => b.usd), ...depthAsks.map(a => a.usd), 1);
-      depthBids.forEach(b => {
-        const pr = b.price + priceOffset;
-        if (pr < minP || pr > maxP) return;
-        const bw = Math.max(8, (b.usd / maxUsd) * (plotW * 0.16));
-        ctx.fillStyle = 'rgba(0, 120, 255, 0.34)';
-        ctx.fillRect(W - PAD_R - bw, toY(pr) - 1.5, bw, 3);
-      });
-      depthAsks.forEach(a => {
-        const pr = a.price + priceOffset;
-        if (pr < minP || pr > maxP) return;
-        const aw = Math.max(8, (a.usd / maxUsd) * (plotW * 0.16));
-        ctx.fillStyle = 'rgba(255, 30, 30, 0.36)';
-        ctx.fillRect(W - PAD_R - aw, toY(pr) - 1.5, aw, 3);
-      });
-    }
+   // Upgraded Liquidity Walls (Heatmap + Top Wall Lines + BSL/SSL Pools)
+    if (OPTS.liq) {
+      if (depthBids.length || depthAsks.length) {
+        const maxUsd = Math.max(...depthBids.map(b => b.usd), ...depthAsks.map(a => a.usd), 1);
 
-    // Key Levels
+        // Bid Liquidity Heatmap Bars (Right Side)
+        depthBids.forEach(b => {
+          const pr = b.price + priceOffset;
+          if (pr < minP || pr > maxP) return;
+          const strength = b.usd / maxUsd;
+          const bw = Math.max(6, strength * (plotW * 0.22));
+          ctx.fillStyle = strength > 0.55
+            ? `rgba(0, 230, 118, ${0.28 + strength * 0.42})`
+            : `rgba(0, 140, 255, ${0.14 + strength * 0.28})`;
+          ctx.fillRect(W - PAD_R - bw, toY(pr) - 2.5, bw, 5);
+        });
+
+        // Ask Liquidity Heatmap Bars (Right Side)
+        depthAsks.forEach(a => {
+          const pr = a.price + priceOffset;
+          if (pr < minP || pr > maxP) return;
+          const strength = a.usd / maxUsd;
+          const aw = Math.max(6, strength * (plotW * 0.22));
+          ctx.fillStyle = strength > 0.55
+            ? `rgba(255, 45, 45, ${0.30 + strength * 0.45})`
+            : `rgba(255, 110, 64, ${0.14 + strength * 0.28})`;
+          ctx.fillRect(W - PAD_R - aw, toY(pr) - 2.5, aw, 5);
+        });
+
+        // Top 2 Strongest Bid Walls across chart
+        const topBids = [...depthBids]
+          .filter(b => (b.price + priceOffset) >= minP && (b.price + priceOffset) <= maxP)
+          .sort((a, b) => b.usd - a.usd)
+          .slice(0, 2);
+
+        topBids.forEach((b, idx) => {
+          const pr = b.price + priceOffset;
+          const y = toY(pr);
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = idx === 0 ? 'rgba(0,230,118,0.8)' : 'rgba(0,180,255,0.45)';
+          ctx.lineWidth = idx === 0 ? 1.4 : 0.9;
+          ctx.beginPath(); ctx.moveTo(PAD_L, y); ctx.lineTo(W - PAD_R, y); ctx.stroke();
+          ctx.restore();
+          drawPill(ctx, `BID WALL $${pr.toFixed(1)} · ${fmtP(b.usd)}`, W - PAD_R - 8, y + (idx === 0 ? 9 : -9), 'rgba(0,24,14,0.92)', '#00e676', '#4ade80', 'right', 5, 14);
+        });
+
+        // Top 2 Strongest Ask Walls across chart
+        const topAsks = [...depthAsks]
+          .filter(a => (a.price + priceOffset) >= minP && (a.price + priceOffset) <= maxP)
+          .sort((a, b) => b.usd - a.usd)
+          .slice(0, 2);
+
+        topAsks.forEach((a, idx) => {
+          const pr = a.price + priceOffset;
+          const y = toY(pr);
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = idx === 0 ? 'rgba(255,55,55,0.85)' : 'rgba(255,130,60,0.45)';
+          ctx.lineWidth = idx === 0 ? 1.4 : 0.9;
+          ctx.beginPath(); ctx.moveTo(PAD_L, y); ctx.lineTo(W - PAD_R, y); ctx.stroke();
+          ctx.restore();
+          drawPill(ctx, `ASK WALL $${pr.toFixed(1)} · ${fmtP(a.usd)}`, W - PAD_R - 8, y - (idx === 0 ? 9 : -9), 'rgba(30,8,8,0.92)', '#ff3b3b', '#ff8080', 'right', 5, 14);
+        });
+      }
+
+      // Swing High / Low Liquidity Pools (BSL & SSL)
+      if (candles.length > 10) {
+        const hiCandle = candles.reduce((best, c, i) => (c.high > best.val ? { val: c.high, idx: i } : best), { val: -Infinity, idx: 0 });
+        const loCandle = candles.reduce((best, c, i) => (c.low < best.val ? { val: c.low, idx: i } : best), { val: Infinity, idx: 0 });
+
+        if (hiCandle.val >= minP && hiCandle.val <= maxP) {
+          const yH = toY(hiCandle.val);
+          const xH = toXGlobal(visStart + hiCandle.idx);
+          ctx.save();
+          ctx.setLineDash([2, 3]);
+          ctx.strokeStyle = 'rgba(250,204,21,0.75)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath(); ctx.moveTo(xH, yH); ctx.lineTo(W - PAD_R, yH); ctx.stroke();
+          ctx.restore();
+          drawPill(ctx, `BSL $${hiCandle.val.toFixed(2)}`, Math.min(W - PAD_R - 70, xH + 8), yH - 8, 'rgba(30,24,0,0.9)', '#facc15', '#fde047', 'left', 4, 13);
+        }
+
+        if (loCandle.val >= minP && loCandle.val <= maxP) {
+          const yL = toY(loCandle.val);
+          const xL = toXGlobal(visStart + loCandle.idx);
+          ctx.save();
+          ctx.setLineDash([2, 3]);
+          ctx.strokeStyle = 'rgba(56,189,248,0.75)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath(); ctx.moveTo(xL, yL); ctx.lineTo(W - PAD_R, yL); ctx.stroke();
+          ctx.restore();
+          drawPill(ctx, `SSL $${loCandle.val.toFixed(2)}`, Math.min(W - PAD_R - 70, xL + 8), yL + 9, 'rgba(0,22,36,0.9)', '#38bdf8', '#7dd3fc', 'left', 4, 13);
+        }
+      }
+    }
     if (OPTS.levels) {
       KEY_LEVELS.forEach(lvl => {
         if (lvl.isSpot || lvl.price < minP || lvl.price > maxP) return;
