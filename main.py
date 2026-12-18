@@ -124,20 +124,14 @@ def get_cme_gold():
         return {"ok": False, "error": str(e)}
 
 @app.get("/api/otl-bubbles")
-def @app.get("/api/otl-bubbles") def get_otl_bubbles():     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:         return {"ok": False, "error": "OTL_EMAIL/OTL_PASSWORD ba OTL_COOKIE set kora hoyni.", "trades": []}     url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=200"     try:         r = otl_get(url, timeout=10)         if r.status_code == 401:             return {"ok": False, "error": "OTL login/cookie failed (401). Email/Password check korun.", "trades": []}         if r.status_code != 200:             return {"ok": False, "error": f"OTL HTTP {r.status_code}", "trades": []}         return {"ok": True, "trades": r.json()}     except Exception as e:         return {"ok": False, "error": str(e), "trades": []}:
-    if not OTL_COOKIE:
-        return {"ok": False, "error": "OTL_COOKIE Render Environment Variables-e set kora hoyni.", "trades": []}
+def get_otl_bubbles():
+    if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
+        return {"ok": False, "error": "OTL_EMAIL/OTL_PASSWORD ba OTL_COOKIE set kora hoyni.", "trades": []}
     url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=200"
-    headers = {
-        "Cookie": OTL_COOKIE,
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "application/json",
-        "Referer": "https://live.otldata.com/options/chart"
-    }
     try:
-        r = requests.get(url, headers=headers, timeout=10)
+        r = otl_get(url, timeout=10)
         if r.status_code == 401:
-            return {"ok": False, "error": "OTL Cookie expired (401). Notun cookie update koro.", "trades": []}
+            return {"ok": False, "error": "OTL login/cookie failed (401). Email/Password check korun.", "trades": []}
         if r.status_code != 200:
             return {"ok": False, "error": f"OTL HTTP {r.status_code}", "trades": []}
         return {"ok": True, "trades": r.json()}
