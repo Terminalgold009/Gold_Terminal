@@ -233,7 +233,7 @@
           <span>•</span>
           <span id="offsetInfo" style="color:#fbbf24">Syncing...</span>
           <span>•</span>
-          <span id="clock">--:--:-- BDT</span>
+          <span id="clock">BD --:--:-- | MT4 --:--:--</span>
         </div>
       </div>
     </div>
@@ -458,11 +458,21 @@
   </div>
 
 <script>
-  // ===== BANGLADESH TIME (Asia/Dhaka, UTC+6) HELPERS =====
+  // ===== BANGLADESH TIME (UTC+6) & MT4 SERVER TIME (UTC+2 winter) HELPERS =====
   const BD_OFFSET_MS = 6 * 60 * 60 * 1000;
+  const MT4_OFFSET_MS = 2 * 60 * 60 * 1000;
 
   function formatBDTime(tsMs, withSeconds = false) {
     const d = new Date(tsMs + BD_OFFSET_MS);
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const mm = String(d.getUTCMinutes()).padStart(2, '0');
+    if (!withSeconds) return `${hh}:${mm}`;
+    const ss = String(d.getUTCSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function formatMT4Time(tsMs, withSeconds = true) {
+    const d = new Date(tsMs + MT4_OFFSET_MS);
     const hh = String(d.getUTCHours()).padStart(2, '0');
     const mm = String(d.getUTCMinutes()).padStart(2, '0');
     if (!withSeconds) return `${hh}:${mm}`;
@@ -660,7 +670,10 @@
 
   function fmtSignedP(v) { return (v >= 0 ? '+' : '') + fmtP(v); }
   function toggleBot() { const d = document.getElementById('botDrawer'); d.style.display = d.style.display === 'block' ? 'none' : 'block'; }
-  function tickClock() { document.getElementById('clock').textContent = formatBDTime(Date.now(), true) + ' BDT'; }
+  function tickClock() {
+    const now = Date.now();
+    document.getElementById('clock').textContent = `BD ${formatBDTime(now, true)} | MT4 ${formatMT4Time(now, true)}`;
+  }
 
   function updateBasis() {
     if (cmePrice !== null && liveSpot !== null) {
@@ -885,10 +898,14 @@
       const byCode = { LC: {}, SC: {}, LP: {}, SP: {} };
 
       rawTrades.forEach(t => {
-        const prem = Number(t.premium) || 0, strike = parseFloat(t.strike || 0), cls = classify(t);
+        const prem = Number(t.premium) || 0, lots = Number(t.size) || 0, strike = parseFloat(t.strike || 0), cls = classify(t);
         const ts = new Date(t.timestamp).getTime(), ageMin = isNaN(ts) ? 9999 : (nowMs - ts) / 60000;
         if (cls.code === 'LC' || cls.code === 'SC') callPrem += prem; else putPrem += prem;
-        if (strike > 0 && strike < 8000) byCode[cls.code][strike] = (byCode[cls.code][strike] || 0) + prem;
+        if (strike > 0 && strike < 8000) {
+          if (!byCode[cls.code][strike]) byCode[cls.code][strike] = { prem: 0, lots: 0 };
+          byCode[cls.code][strike].prem += prem;
+          byCode[cls.code][strike].lots += lots;
+        }
 
         if (strike > 0 ? Math.abs(strike - refPrice) <= 45 : true) {
           if (cls.dir > 0) ntmBull += prem; else ntmBear += prem;
@@ -921,12 +938,23 @@
       pcEl.className = 'qpill ' + (pcRatio > 1.2 ? 'bear' : (pcRatio < 0.8 ? 'bull' : ''));
 
       const topOf = obj => {
-        const ent = Object.entries(obj).sort((a, b) => b[1] - a[1])[0];
-        return ent ? `$${Number(ent[0]).toFixed(0)} (${fmtP(ent[1])})` : '--';
+        const ent = Object.entries(obj).sort((a, b) => b[1].prem - a[1].prem)[0];
+        if (!ent) return '--';
+        const lotsTxt = ent[1].lots > 0 ? ` | ${Math.round(ent[1].lots)}L` : '';
+        return `$${Number(ent[0]).toFixed(0)} (${fmtP(ent[1].prem)}${lotsTxt})`;
       };
       document.getElementById('qTopCalls').textContent = `${topOf(byCode.LC)} | ${topOf(byCode.SC)}`;
       document.getElementById('qTopPuts').textContent = `${topOf(byCode.LP)} | ${topOf(byCode.SP)}`;
     }
+
+    const gexTxt = document.getElementById('gexPill').textContent;
+    const isShortGamma = gexTxt === 'SHORT GAMMA';
+    const cwTxt = `$${callWallPrice.toFixed(0)}`;
+    const pwTxt = `$${putWallPrice.toFixed(0)}`;
+    const magTxt = latestSnapshot && latestSnapshot.poc ? `$${Number(latestSnapshot.poc).toFixed(0)}` : cwTxt;
+    const planTxt = isShortGamma
+      ? `Plan: Short Gamma — Fade rallies near Magnet ${magTxt} / CW ${cwTxt} | Target PW ${pwTxt}`
+      : (gexTxt === 'LONG GAMMA' ? `Plan: Long Gamma — Buy dips near PW ${pwTxt} | Fade Magnet ${magTxt} / CW ${cwTxt}` : '');
 
     const gateBar = document.getElementById('gateBar'), gateTitle = document.getElementById('gateTitle'), gateDetail = document.getElementById('gateDetail');
     const momDir = (mom15 >= 0 && mom30 >= 0) ? 'BULL' : ((mom15 < 0 && mom30 < 0) ? 'BEAR' : 'MIXED');
@@ -935,13 +963,13 @@
       gateDetail.textContent = 'Waiting for live D-VWAP & OTL flow ticks...';
     } else if (vwapPos === 'ABOVE' && ntmBias === 'BULL' && momDir === 'BULL') {
       gateBar.className = 'gate-bar bull mono'; gateTitle.textContent = 'GATE: BULLISH ALIGNED (BUY BIAS)';
-      gateDetail.textContent = `Spot ABOVE D-VWAP + NTM ±$45 BULL + 15m/30m Mom BULL (${fmtSignedP(mom15)} / ${fmtSignedP(mom30)})`;
+      gateDetail.textContent = `Spot ABOVE D-VWAP + NTM ±$45 BULL + Mom (${fmtSignedP(mom15)}/${fmtSignedP(mom30)})${planTxt ? ' · ' + planTxt : ''}`;
     } else if (vwapPos === 'BELOW' && ntmBias === 'BEAR' && momDir === 'BEAR') {
       gateBar.className = 'gate-bar bear mono'; gateTitle.textContent = 'GATE: BEARISH ALIGNED (SELL BIAS)';
-      gateDetail.textContent = `Spot BELOW D-VWAP + NTM ±$45 BEAR + 15m/30m Mom BEAR (${fmtSignedP(mom15)} / ${fmtSignedP(mom30)})`;
+      gateDetail.textContent = `Spot BELOW D-VWAP + NTM ±$45 BEAR + Mom (${fmtSignedP(mom15)}/${fmtSignedP(mom30)})${planTxt ? ' · ' + planTxt : ''}`;
     } else {
       gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: NO ENTRY (CONFLICT)';
-      gateDetail.textContent = `Spot ${vwapPos} D-VWAP · 15m/30m Mom ${momDir} · NTM ±$45 ${ntmBias} — Wait for confluence`;
+      gateDetail.textContent = `Spot ${vwapPos} D-VWAP · Mom ${momDir} · NTM ${ntmBias}${planTxt ? ' · ' + planTxt : ''}`;
     }
   }
 
@@ -1195,7 +1223,7 @@
         if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.42)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
         if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.42)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
         if (wH > 0.5) { ctx.fillStyle = 'rgba(59,130,246,0.38)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
-               if (h >= 10 && b.total >= maxTotal * 0.22) {
+        if (h >= 10 && b.total >= maxTotal * 0.22) {
           const yMidTxt = (yTop + yBot) / 2 + 3;
           const totTxt = fmtP(b.total).replace('$', '');
           const delTxt = `(${b.delta >= 0 ? '+' : ''}${fmtP(b.delta).replace('$', '')})`;
@@ -1206,7 +1234,6 @@
           ctx.fillStyle = b.delta >= 0 ? '#4ade80' : '#f87171';
           ctx.fillText(delTxt, xCur + 4 + totW, yMidTxt);
         }
-
       });
     }
 
