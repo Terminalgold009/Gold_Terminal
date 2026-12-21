@@ -1,8 +1,11 @@
 import os
+import re
 import json
-import requests
+import html
+import math
 import time
 import threading
+import requests
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse
@@ -10,6 +13,7 @@ from pydantic import BaseModel
 
 app = FastAPI(title="Gold Institutional Flow Terminal")
 
+# ================= ENVIRONMENT VARIABLES (UNCHANGED) =================
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
@@ -17,16 +21,133 @@ OTL_COOKIE = os.getenv("OTL_COOKIE", "")
 OTL_EMAIL = os.getenv("OTL_EMAIL", "")
 OTL_PASSWORD = os.getenv("OTL_PASSWORD", "")
 
+OTL_MIN_PREMIUM = os.getenv("OTL_MIN_PREMIUM", "90000")
+WHALE_ENABLED = os.getenv("WHALE_ALERT_ENABLED", "true").lower() == "true"
+WHALE_MIN_PREMIUM = float(os.getenv("WHALE_MIN_PREMIUM", "200000"))
+
+AUTO_ENABLED = os.getenv("AUTO_SIGNAL_ENABLED", "true").lower() == "true"
+CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))            # seconds
+COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))              # 15 min after TP2/BE
+SL_COOLDOWN_SECONDS = int(os.getenv("AUTO_SL_COOLDOWN", "1800"))       # 30 min after SL
+ZONE_COOLDOWN_SECONDS = int(os.getenv("AUTO_ZONE_COOLDOWN", "3600"))   # 60 min per zone/bucket
+
+# Entry & Risk Config
+AUTO_ENTRY_MODE = os.getenv("AUTO_ENTRY_MODE", "PULLBACK").upper()     # "PULLBACK" or "MARKET"
+ENTRY_ZONE_WIDTH = float(os.getenv("ENTRY_ZONE_WIDTH", "3.00"))        # $3.00 wide zone
+PULLBACK_OFFSET = float(os.getenv("PULLBACK_OFFSET", "1.00"))          # min pullback from live price
+MAX_PENDING_DISTANCE = float(os.getenv("MAX_PENDING_DISTANCE", "6.00"))
+PENDING_EXPIRY_SECONDS = int(os.getenv("PENDING_EXPIRY_SECONDS", "2700"))  # 45 min
+
+ZONE_TOLERANCE = float(os.getenv("ZONE_TOLERANCE", "3.50"))            # ±$3.50 match around zone
+SL_POINTS = float(os.getenv("SL_POINTS", "7.00"))                      # -$7.00 from midpoint
+TP1_POINTS = float(os.getenv("TP1_POINTS", "10.00"))                   # +$10.00 from midpoint
+TP2_POINTS = float(os.getenv("TP2_POINTS", "20.00"))                   # +$20.00 from midpoint
+BE_TRIGGER = float(os.getenv("BE_TRIGGER", "5.00"))                    # +$5.00 moves SL to BE
+BE_LOCK_OFFSET = float(os.getenv("BE_LOCK_OFFSET", "0.30"))            # +$0.30 spread cushion at BE
+
+# Institutional Flow & Confluence Filter Config
+FLOW_WINDOW_MINUTES = int(os.getenv("FLOW_WINDOW_MINUTES", "60"))      # recent OTL window
+FLOW_RATIO_MIN = float(os.getenv("FLOW_RATIO_MIN", "2.0"))             # 2:1+ dominant flow required
+MIN_FLOW_TRADES = int(os.getenv("MIN_FLOW_TRADES", "3"))               # min recent trades
+MIN_SIDE_PREMIUM = float(os.getenv("MIN_SIDE_PREMIUM", "150000"))      # min dominant side $
+NTM_RANGE = float(os.getenv("NTM_RANGE", "60.0"))                      # ±$60 around reference strike
+NTM_CONFIRM_RATIO = float(os.getenv("NTM_CONFIRM_RATIO", "1.25"))      # prevent opposing NTM flow
+
+ZONE_LOOKBACK_HOURS = int(os.getenv("ZONE_LOOKBACK_HOURS", "4"))       # splash cluster window
+ZONE_BIN_SIZE = float(os.getenv("ZONE_BIN_SIZE", "2.5"))               # matches chart Zone: $2.5
+SPLASH_ZONE_MIN_NET = float(os.getenv("SPLASH_ZONE_MIN_NET", "150000"))
+OPP_ZONE_BLOCK_DIST = float(os.getenv("OPP_ZONE_BLOCK_DIST", "4.50"))  # block BUY below SELL ZONE
+
+REQUIRE_TREND_FILTER = os.getenv("REQUIRE_TREND_FILTER", "true").lower() == "true"
+MOM_BLOCK_15M = float(os.getenv("MOM_BLOCK_15M", "2.50"))              # block opposing 15m impulse
+MOM_BLOCK_30M = float(os.getenv("MOM_BLOCK_30M", "4.00"))              # block opposing 30m impulse
+
+# Price Feed & Anti-Spike Guards
+MAX_CME_GAP_ABS = float(os.getenv("MAX_CME_GAP_ABS", "120.0"))
+MAX_FALLBACK_DIFF = float(os.getenv("MAX_FALLBACK_DIFF", "3.0"))       # PAXG vs XAU guard
+MAX_SINGLE_TICK_JUMP = float(os.getenv("MAX_SINGLE_TICK_JUMP", "12.0"))
+CONFIRM_TICKS = int(os.getenv("CONFIRM_TICKS", "2"))                   # 2 consecutive ticks (~6s)
+
+STATE_FILE = "auto_state.json"
+BD_TZ = timezone(timedelta(hours=6))
+
+# ================= HELPERS =================
+def _esc(val) -> str:
+    return html.escape(str(val if val is not None else ""))
+
+def _safe_float(val, default=None):
+    try:
+        if val is None or val == "":
+            return default
+        f = float(val)
+        return f if math.isfinite(f) else default
+    except Exception:
+        return default
+
+def _parse_ts_to_epoch(raw):
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, (int, float)):
+        v = float(raw)
+        return v / 1000.0 if v > 1e12 else v
+    s = str(raw).strip()
+    try:
+        v = float(s)
+        return v / 1000.0 if v > 1e12 else v
+    except Exception:
+        pass
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return None
+
+def _extract_list(obj) -> list:
+    if isinstance(obj, list):
+        return obj
+    if isinstance(obj, dict):
+        for k in ("trades", "data", "results", "items", "snapshots", "contracts"):
+            v = obj.get(k)
+            if isinstance(v, list):
+                return v
+    return []
+
+def _fmt_ratio(ratio: float) -> str:
+    if ratio >= 99.0:
+        return "ALL"
+    return f"{ratio:.2f}:1"
+
+def _fmt_pnl(move: float) -> str:
+    return f"+${move:.2f}" if move >= 0 else f"-${abs(move):.2f}"
+
+def _calc_ema(values: list, period: int):
+    if len(values) < period:
+        return None
+    k = 2.0 / (period + 1.0)
+    ema = sum(values[:period]) / period
+    for v in values[period:]:
+        ema = v * k + ema * (1.0 - k)
+    return ema
+
+def _gap_is_valid(spot_price, cme_price) -> bool:
+    if spot_price is None or cme_price is None:
+        return False
+    return abs(cme_price - spot_price) <= MAX_CME_GAP_ABS
+
+# ================= OTL SESSION =================
 otl_session = requests.Session()
 otl_login_lock = threading.Lock()
-otl_last_login_at = 0
+otl_last_login_at = 0.0
 
 def otl_auto_login(force: bool = False) -> bool:
     global otl_last_login_at
     if not OTL_EMAIL or not OTL_PASSWORD:
         return False
     with otl_login_lock:
-        if not force and time.time() - otl_last_login_at < 30:
+        has_cookie = "otl_sso" in otl_session.cookies.get_dict()
+        if not force and has_cookie and (time.time() - otl_last_login_at < 30):
             return True
         try:
             r = otl_session.post(
@@ -59,7 +180,9 @@ def otl_get(url: str, timeout: int = 12):
         "Accept": "application/json",
         "Referer": "https://live.otldata.com/options/chart",
     }
-    if not otl_session.cookies.get("otl_sso"):
+    with otl_login_lock:
+        has_cookie = bool(otl_session.cookies.get("otl_sso"))
+    if not has_cookie:
         if OTL_EMAIL and OTL_PASSWORD:
             otl_auto_login(force=True)
         elif OTL_COOKIE:
@@ -71,13 +194,8 @@ def otl_get(url: str, timeout: int = 12):
             headers.pop("Cookie", None)
             r = otl_session.get(url, headers=headers, timeout=timeout)
     return r
-OTL_MIN_PREMIUM = os.getenv("OTL_MIN_PREMIUM", "90000")
-WHALE_ENABLED = os.getenv("WHALE_ALERT_ENABLED", "true").lower() == "true"
-WHALE_MIN_PREMIUM = float(os.getenv("WHALE_MIN_PREMIUM", "200000"))
-STATE_FILE = "auto_state.json"
 
-BD_TZ = timezone(timedelta(hours=6))
-
+# ================= TELEGRAM =================
 class Signal(BaseModel):
     side: str
     entry: str
@@ -93,22 +211,32 @@ def send_telegram_message(text: str):
     payload = {"chat_id": CHANNEL_ID, "text": text, "parse_mode": "HTML"}
     try:
         r = requests.post(url, json=payload, timeout=10)
-        return r.json()
+        try:
+            return r.json()
+        except Exception:
+            return {"ok": False, "error": f"Telegram HTTP {r.status_code}"}
     except Exception as e:
         print("Telegram send error:", e)
         return {"ok": False, "error": str(e)}
 
+# ================= MARKET DATA ENDPOINTS =================
 @app.get("/api/gold-price")
 def get_gold_price():
     try:
         r = requests.get("https://api.gold-api.com/price/XAU", timeout=5)
-        return {"price": float(r.json()["price"])}
+        p = _safe_float(r.json().get("price"))
+        if p and p > 0:
+            return {"price": p, "source": "gold-api"}
     except Exception:
-        try:
-            r = requests.get("https://api.coinbase.com/v2/prices/PAXG-USD/spot", timeout=5)
-            return {"price": float(r.json()["data"]["amount"])}
-        except Exception as e:
-            return {"error": str(e)}
+        pass
+    try:
+        r = requests.get("https://api.coinbase.com/v2/prices/PAXG-USD/spot", timeout=5)
+        p = _safe_float(r.json().get("data", {}).get("amount"))
+        if p and p > 0:
+            return {"price": p, "source": "coinbase-paxg"}
+    except Exception as e:
+        return {"error": str(e)}
+    return {"error": "No valid gold price returned"}
 
 @app.get("/api/cme-gold")
 def get_cme_gold():
@@ -123,6 +251,20 @@ def get_cme_gold():
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+def _fetch_otl(path: str, timeout: int = 12):
+    if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
+        return {"ok": False, "error": "OTL credentials set kora hoyni."}
+    url = f"https://live.otldata.com/api/options/{path}"
+    try:
+        r = otl_get(url, timeout=timeout)
+        if r.status_code == 401:
+            return {"ok": False, "error": "OTL login/cookie failed (401)."}
+        if r.status_code != 200:
+            return {"ok": False, "error": f"OTL HTTP {r.status_code}"}
+        return {"ok": True, "data": r.json()}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
 @app.get("/api/otl-bubbles")
 def get_otl_bubbles():
     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
@@ -134,24 +276,42 @@ def get_otl_bubbles():
             return {"ok": False, "error": "OTL login/cookie failed (401). Email/Password check korun.", "trades": []}
         if r.status_code != 200:
             return {"ok": False, "error": f"OTL HTTP {r.status_code}", "trades": []}
-        return {"ok": True, "trades": r.json()}
+        raw = r.json()
+        return {"ok": True, "trades": raw}
     except Exception as e:
         return {"ok": False, "error": str(e), "trades": []}
 
+@app.get("/api/otl-contracts")
+def get_otl_contracts():
+    return _fetch_otl("active-contracts")
+
+@app.get("/api/otl-snapshots")
+def get_otl_snapshots(hours: int = 1, limit: int = 1):
+    return _fetch_otl(f"snapshots?hours={hours}&limit={limit}")
+
+@app.get("/api/otl-chart-data/{contract}")
+def get_otl_chart_data(contract: str, hours: int = 0, candles: int = 0):
+    return _fetch_otl(f"chart-data/{contract}?hours={hours}&candles={candles}", timeout=20)
+
+@app.get("/api/otl-profile/{contract}")
+def get_otl_profile(contract: str, hours: int = 0):
+    return _fetch_otl(f"profile/{contract}?hours={hours}")
+
 @app.post("/api/send-signal")
 def send_signal(sig: Signal):
-    emoji = "🟢" if sig.side.upper() == "BUY" else "🔴"
+    side_u = sig.side.upper()
+    emoji = "🟢" if side_u == "BUY" else "🔴"
     msg = (
-        f"{emoji} <b>GOLD {sig.side.upper()} ENTRY</b>\n"
+        f"{emoji} <b>GOLD {_esc(side_u)} ENTRY</b>\n"
         f"━━━━━━━━━━━━━━\n"
-        f"📍 <b>Entry:</b> {sig.entry}\n"
-        f"🛑 <b>SL:</b> {sig.sl}\n"
-        f"🎯 <b>TP1:</b> {sig.tp1}\n"
+        f"📍 <b>Entry:</b> {_esc(sig.entry)}\n"
+        f"🛑 <b>SL:</b> {_esc(sig.sl)}\n"
+        f"🎯 <b>TP1:</b> {_esc(sig.tp1)}\n"
     )
     if sig.tp2:
-        msg += f"🎯 <b>TP2:</b> {sig.tp2}\n"
+        msg += f"🎯 <b>TP2:</b> {_esc(sig.tp2)}\n"
     if sig.note:
-        msg += f"📝 <b>Note:</b> {sig.note}\n"
+        msg += f"📝 <b>Note:</b> {_esc(sig.note)}\n"
     msg += f"━━━━━━━━━━━━━━\n<i>Sent via Gold Opt Terminal (@GoldFXZbot)</i>"
     return send_telegram_message(msg)
 
@@ -163,61 +323,75 @@ async def webhook(request: Request):
             raise HTTPException(status_code=403, detail="Invalid secret")
     data = await request.json()
     sig = Signal(
-        side=data.get("side", "BUY").upper(),
+        side=str(data.get("side", "BUY")).upper(),
         entry=str(data.get("entry", "Market")),
         sl=str(data.get("sl", "-")),
         tp1=str(data.get("tp1", "-")),
-        note=data.get("note", "Auto Webhook Alert")
+        tp2=str(data.get("tp2", "")),
+        note=str(data.get("note", "Auto Webhook Alert")),
     )
     return send_signal(sig)
 
-# ================= AUTO SIGNAL, BREAKEVEN & WHALE ENGINE =================
-AUTO_ENABLED = os.getenv("AUTO_SIGNAL_ENABLED", "true").lower() == "true"
-CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))    # seconds
-COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))       # 15 min after close
-ZONE_TOLERANCE = 3.50   # Key level-er ±$3.50 moddhe zone detect korbe
-SL_POINTS = 7.00        # Default SL distance ($)
-TP1_POINTS = 10.00      # Default TP1 distance ($)
-TP2_POINTS = 20.00      # Default TP2 distance ($)
-BE_TRIGGER = 5.00       # +$5 profit-e gelei Breakeven update jabe
-
-KEY_ZONES = [
-    {"name": "Implied Bid Wall", "price": 3600.0, "type": "BOTH"},
-    {"name": "GEX Main",         "price": 3635.0, "type": "BOTH"},
-    {"name": "VAL (1DTE)",       "price": 3640.0, "type": "BOTH"},
-    {"name": "GEX Lower",        "price": 3650.0, "type": "BOTH"},
-    {"name": "Gamma Flip",       "price": 3679.5, "type": "BOTH"},
-    {"name": "Max Pain / POC",   "price": 3700.0, "type": "BOTH"},
-    {"name": "EM Max",           "price": 3740.0, "type": "BOTH"},
-    {"name": "VAH (1DTE)",       "price": 3760.0, "type": "BOTH"},
-    {"name": "Implied Ask Wall", "price": 3800.0, "type": "BOTH"},
-]
-
+# ================= AUTO SIGNAL, CONFLUENCE, OCO & WHALE ENGINE =================
 auto_state = {
     "enabled": AUTO_ENABLED,
+    "entry_mode": AUTO_ENTRY_MODE,
     "whale_enabled": WHALE_ENABLED,
     "whale_min_premium": WHALE_MIN_PREMIUM,
     "whale_seeded": False,
     "sent_whale_ids": [],
     "last_whale_at": "",
     "active_trade": None,
+    "pending_setup": None,
     "last_price": None,
+    "last_price_source": "",
     "last_cme": None,
     "last_bias": "NEUTRAL",
     "last_check": "",
-    "last_closed_at": 0,
+    "last_closed_at": 0.0,
+    "last_close_reason": "",
     "last_signal_zone": "",
+    "zone_cooldowns": {},
+    "gate_status": "INIT",
+    "gate_reason": "Starting engine...",
+    "flow_metrics": {},
+    "market_ctx": {},
+    "dynamic_zones": [],
+    "splash_zones": [],
+    "zone_debug": {},
     "last_error": "",
-    "last_tg": None
+    "last_tg": None,
 }
 state_lock = threading.Lock()
 
+# In-memory transient guards (not written to disk every tick)
+_price_guard = {"last_good": None, "last_good_ts": 0.0, "jump_price": None, "jump_count": 0}
+_tick_confirms = {}
+
+def _bump_confirm(key: str, active: bool) -> bool:
+    if not active:
+        _tick_confirms.pop(key, None)
+        return False
+    cnt = _tick_confirms.get(key, 0) + 1
+    _tick_confirms[key] = cnt
+    return cnt >= CONFIRM_TICKS
+
+def _reset_confirms(*keys):
+    for k in keys:
+        _tick_confirms.pop(k, None)
+
 def save_state():
+    tmp_path = f"{STATE_FILE}.tmp"
     try:
-        with open(STATE_FILE, "w", encoding="utf-8") as f:
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(auto_state, f)
+        os.replace(tmp_path, STATE_FILE)
     except Exception:
-        pass
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
 
 def load_state():
     try:
@@ -226,42 +400,360 @@ def load_state():
                 saved = json.load(f)
             if isinstance(saved, dict):
                 auto_state.update(saved)
+                if not isinstance(auto_state.get("sent_whale_ids"), list):
+                    auto_state["sent_whale_ids"] = []
+                if not isinstance(auto_state.get("zone_cooldowns"), dict):
+                    auto_state["zone_cooldowns"] = {}
+                auto_state["entry_mode"] = AUTO_ENTRY_MODE
     except Exception:
         pass
+
+def sanitize_price(price: float, source: str):
+    now = time.time()
+    last_good = _price_guard["last_good"]
+    last_ts = _price_guard["last_good_ts"]
+
+    if source == "coinbase-paxg" and last_good is not None and (now - last_ts) < 300:
+        if abs(price - last_good) > MAX_FALLBACK_DIFF:
+            return None, f"PAXG fallback rejected (diff ${price - last_good:+.2f})"
+
+    if last_good is not None and (now - last_ts) < 180 and abs(price - last_good) > MAX_SINGLE_TICK_JUMP:
+        jp = _price_guard["jump_price"]
+        if jp is not None and abs(price - jp) <= 3.0:
+            _price_guard["jump_count"] += 1
+        else:
+            _price_guard["jump_price"] = price
+            _price_guard["jump_count"] = 1
+        if _price_guard["jump_count"] < 2:
+            return None, f"Price spike guard waiting confirm (${last_good:.2f} -> ${price:.2f})"
+        _price_guard["jump_price"] = None
+        _price_guard["jump_count"] = 0
+
+    _price_guard["jump_price"] = None
+    _price_guard["jump_count"] = 0
+    _price_guard["last_good"] = price
+    _price_guard["last_good_ts"] = now
+    return price, ""
 
 def make_trade_id(t: dict) -> str:
     if t.get("id") is not None:
         return str(t["id"])
     return f"{t.get('timestamp', '')}|{t.get('symbol', '')}|{t.get('strike', '')}|{t.get('premium', '')}|{t.get('size', '')}"
 
-def calc_bias_from_trades(trades: list):
-    bull, bear = 0.0, 0.0
+def calc_flow_metrics(trades: list, spot_price: float, cme_price):
+    now = time.time()
+    gap_valid = _gap_is_valid(spot_price, cme_price)
+    cme_gap = (cme_price - spot_price) if gap_valid else 0.0
+    ref_strike = cme_price if gap_valid else spot_price
+
+    recent_cutoff = now - (FLOW_WINDOW_MINUTES * 60)
+    zone_cutoff = now - (ZONE_LOOKBACK_HOURS * 3600)
+
+    total_bull, total_bear = 0.0, 0.0
+    recent_bull, recent_bear, recent_count = 0.0, 0.0, 0
+    ntm_bull, ntm_bear, ntm_count = 0.0, 0.0, 0
+    bins = {}
+
     for t in trades:
-        prem = float(t.get("premium") or 0)
+        if not isinstance(t, dict):
+            continue
+        prem = _safe_float(t.get("premium"), 0.0)
+        if not prem or prem <= 0:
+            continue
         is_call = str(t.get("instrument_class", "")).upper() == "C"
         is_long = str(t.get("side", "")).upper() == "LONG"
-        if (is_long and is_call) or (not is_long and not is_call):
-            bull += prem
+        is_bull = (is_long and is_call) or (not is_long and not is_call)
+
+        if is_bull:
+            total_bull += prem
         else:
-            bear += prem
-    if bull > bear * 1.05:
-        return "BULL", bull, bear
-    if bear > bull * 1.05:
-        return "BEAR", bull, bear
-    return "NEUTRAL", bull, bear
+            total_bear += prem
+
+        ts = _parse_ts_to_epoch(t.get("timestamp"))
+        is_recent = (ts is not None and ts >= recent_cutoff)
+        is_zone_recent = (ts is not None and ts >= zone_cutoff)
+
+        if is_recent:
+            recent_count += 1
+            if is_bull:
+                recent_bull += prem
+            else:
+                recent_bear += prem
+
+        strike = _safe_float(t.get("strike"), 0.0)
+        if is_recent and strike and strike > 0 and ref_strike is not None:
+            if abs(strike - ref_strike) <= NTM_RANGE:
+                ntm_count += 1
+                if is_bull:
+                    ntm_bull += prem
+                else:
+                    ntm_bear += prem
+
+        # Build chart-aligned BUY/SELL splash zones only when CME gap is valid
+        if is_zone_recent and strike and strike > 0 and gap_valid:
+            spot_strike = strike - cme_gap
+            if abs(spot_strike - spot_price) <= 150.0:
+                b = round(round(spot_strike / ZONE_BIN_SIZE) * ZONE_BIN_SIZE, 2)
+                entry = bins.setdefault(b, {"bull": 0.0, "bear": 0.0, "gross": 0.0, "count": 0})
+                if is_bull:
+                    entry["bull"] += prem
+                else:
+                    entry["bear"] += prem
+                entry["gross"] += prem
+                entry["count"] += 1
+
+    splash_zones = []
+    for b, d in bins.items():
+        net = d["bull"] - d["bear"]
+        if net >= SPLASH_ZONE_MIN_NET:
+            splash_zones.append({
+                "name": f"BUY ZONE ${b:.1f}",
+                "price": b,
+                "type": "BUY",
+                "source": "splash",
+                "net": round(net, 0),
+                "gross": round(d["gross"], 0),
+                "count": d["count"],
+            })
+        elif net <= -SPLASH_ZONE_MIN_NET:
+            splash_zones.append({
+                "name": f"SELL ZONE ${b:.1f}",
+                "price": b,
+                "type": "SELL",
+                "source": "splash",
+                "net": round(net, 0),
+                "gross": round(d["gross"], 0),
+                "count": d["count"],
+            })
+    splash_zones.sort(key=lambda z: abs(z["net"]), reverse=True)
+
+    bull_ratio = (recent_bull / recent_bear) if recent_bear > 0 else (99.0 if recent_bull > 0 else 0.0)
+    bear_ratio = (recent_bear / recent_bull) if recent_bull > 0 else (99.0 if recent_bear > 0 else 0.0)
+
+    ntm_ok_bull = (ntm_count < 2) or (ntm_bull >= ntm_bear * NTM_CONFIRM_RATIO)
+    ntm_ok_bear = (ntm_count < 2) or (ntm_bear >= ntm_bull * NTM_CONFIRM_RATIO)
+
+    bias = "NEUTRAL"
+    ratio = max(bull_ratio, bear_ratio)
+    reason = ""
+
+    if recent_count < MIN_FLOW_TRADES:
+        reason = f"Low recent flow ({recent_count} < {MIN_FLOW_TRADES} trades in {FLOW_WINDOW_MINUTES}m)"
+    elif recent_bull >= MIN_SIDE_PREMIUM and bull_ratio >= FLOW_RATIO_MIN:
+        if ntm_ok_bull:
+            bias = "BULL"
+            ratio = bull_ratio
+            reason = "OK"
+        else:
+            ratio = bull_ratio
+            reason = f"NTM conflict (Bull ${ntm_bull/1e6:.2f}M vs Bear ${ntm_bear/1e6:.2f}M)"
+    elif recent_bear >= MIN_SIDE_PREMIUM and bear_ratio >= FLOW_RATIO_MIN:
+        if ntm_ok_bear:
+            bias = "BEAR"
+            ratio = bear_ratio
+            reason = "OK"
+        else:
+            ratio = bear_ratio
+            reason = f"NTM conflict (Bear ${ntm_bear/1e6:.2f}M vs Bull ${ntm_bull/1e6:.2f}M)"
+    else:
+        reason = f"Weak flow ratio ({_fmt_ratio(ratio)} < {FLOW_RATIO_MIN:.2f}:1) or low prem"
+
+    return {
+        "bias": bias,
+        "reason": reason,
+        "ratio": round(ratio, 2),
+        "ratio_str": _fmt_ratio(ratio),
+        "window_min": FLOW_WINDOW_MINUTES,
+        "recent_count": recent_count,
+        "recent_bull": round(recent_bull, 0),
+        "recent_bear": round(recent_bear, 0),
+        "ntm_count": ntm_count,
+        "ntm_bull": round(ntm_bull, 0),
+        "ntm_bear": round(ntm_bear, 0),
+        "total_bull": round(total_bull, 0),
+        "total_bear": round(total_bear, 0),
+        "gap_valid": gap_valid,
+        "cme_gap": round(cme_gap, 2),
+    }, splash_zones
+
+def fetch_market_context(spot_price: float):
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=5m&range=2d"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        r = requests.get(url, headers=headers, timeout=8)
+        result = r.json()["chart"]["result"][0]
+        timestamps = result.get("timestamp") or []
+        quote = result["indicators"]["quote"][0]
+        opens = quote.get("open") or []
+        highs = quote.get("high") or []
+        lows = quote.get("low") or []
+        closes_raw = quote.get("close") or []
+        vols = quote.get("volume") or []
+
+        bars = []
+        for i, ts in enumerate(timestamps):
+            c = _safe_float(closes_raw[i] if i < len(closes_raw) else None)
+            if c is None or c <= 0:
+                continue
+            h = _safe_float(highs[i] if i < len(highs) else None, c)
+            l = _safe_float(lows[i] if i < len(lows) else None, c)
+            o = _safe_float(opens[i] if i < len(opens) else None, c)
+            v = _safe_float(vols[i] if i < len(vols) else None, 0.0)
+            bars.append({"ts": int(ts), "o": o, "h": h, "l": l, "c": c, "v": max(0.0, v or 0.0)})
+
+        if len(bars) < 50:
+            return {"ok": False, "reason": f"Insufficient GC=F 5m bars ({len(bars)})"}
+
+        last_ts = bars[-1]["ts"]
+        if time.time() - last_ts > 1800:
+            return {"ok": False, "reason": "GC=F 5m feed stale (>30m old)"}
+
+        cme_close = bars[-1]["c"]
+        if not _gap_is_valid(spot_price, cme_close):
+            return {"ok": False, "reason": f"CME-Spot gap out of range ({cme_close - spot_price:+.2f})"}
+
+        cme_gap = cme_close - spot_price
+        closes = [b["c"] for b in bars]
+        ema20 = _calc_ema(closes, 20)
+        ema50 = _calc_ema(closes, 50)
+        mom_15m = closes[-1] - closes[-4] if len(closes) >= 4 else 0.0
+        mom_30m = closes[-1] - closes[-7] if len(closes) >= 7 else 0.0
+
+        # BDT session D-VWAP (shifted to Spot Gold)
+        today_bd = datetime.now(BD_TZ).date()
+        pv, vv, vwap_bars = 0.0, 0.0, 0
+        for b in bars:
+            b_date = datetime.fromtimestamp(b["ts"], tz=BD_TZ).date()
+            if b_date == today_bd and b["v"] > 0:
+                typical = (b["h"] + b["l"] + b["c"]) / 3.0
+                pv += typical * b["v"]
+                vv += b["v"]
+                vwap_bars += 1
+        dvwap_spot = ((pv / vv) - cme_gap) if (vv > 0 and vwap_bars >= 3) else None
+
+        trend = "MIXED"
+        if ema20 is not None and ema50 is not None:
+            above_vwap = (spot_price >= dvwap_spot - 0.50) if dvwap_spot is not None else True
+            below_vwap = (spot_price <= dvwap_spot + 0.50) if dvwap_spot is not None else True
+            if cme_close > ema20 > ema50 and above_vwap:
+                trend = "BULL"
+            elif cme_close < ema20 < ema50 and below_vwap:
+                trend = "BEAR"
+
+        return {
+            "ok": True,
+            "trend": trend,
+            "cme_close": round(cme_close, 2),
+            "cme_gap": round(cme_gap, 2),
+            "ema20_spot": round(ema20 - cme_gap, 2) if ema20 is not None else None,
+            "ema50_spot": round(ema50 - cme_gap, 2) if ema50 is not None else None,
+            "dvwap_spot": round(dvwap_spot, 2) if dvwap_spot is not None else None,
+            "mom_15m": round(mom_15m, 2),
+            "mom_30m": round(mom_30m, 2),
+            "bars_used": len(bars),
+            "vwap_bars": vwap_bars,
+            "updated_at": datetime.now(BD_TZ).strftime("%H:%M:%S BDT"),
+        }
+    except Exception as e:
+        return {"ok": False, "reason": f"GC=F 5m error: {e}"}
+
+def _normalize_otl_price(val, ref_atm, spot_price, cme_price):
+    p = _safe_float(val)
+    if p is None or p <= 0:
+        return None
+    if _gap_is_valid(spot_price, cme_price):
+        cme_gap = cme_price - spot_price
+        probe = ref_atm if (ref_atm is not None and ref_atm > 0) else p
+        if abs(probe - spot_price) > 6.0 and abs(probe - cme_price) < abs(probe - spot_price):
+            p = p - cme_gap
+    if abs(p - spot_price) > 250.0:
+        return None
+    return round(p, 2)
+
+def fetch_structural_zones(spot_price: float, cme_price):
+    zones = []
+    debug = {"snapshot_keys": [], "profile_keys": [], "contract": ""}
+
+    # 1. Dynamic snapshot levels
+    snap_res = _fetch_otl("snapshots?hours=1&limit=1", timeout=10)
+    if snap_res.get("ok"):
+        raw = snap_res.get("data")
+        items = _extract_list(raw)
+        s = items[0] if items and isinstance(items[0], dict) else (raw if isinstance(raw, dict) else {})
+        debug["snapshot_keys"] = sorted(list(s.keys()))[:25]
+        atm = _safe_float(s.get("atm_price"))
+        candidates = [
+            (("gamma_flip", "zero_gamma", "flip_level", "flip_price"), "Gamma Flip"),
+            (("poc", "max_pain"), "Max Pain / POC"),
+            (("above_poc",), "Above POC"),
+            (("under_poc",), "Under POC"),
+            (("max_1d",), "1D EM Max"),
+            (("min_1d",), "1D EM Min"),
+            (("call_wall",), "Call Wall"),
+            (("put_wall",), "Put Wall"),
+        ]
+        seen = set()
+        for keys, label in candidates:
+            for k in keys:
+                if k in s:
+                    p = _normalize_otl_price(s.get(k), atm, spot_price, cme_price)
+                    if p is not None and (label, p) not in seen:
+                        seen.add((label, p))
+                        zones.append({"name": label, "price": p, "type": "BOTH", "source": "snapshot"})
+                    break
+
+    # 2. Active contract profile walls
+    contract = ""
+    c_res = _fetch_otl("active-contracts", timeout=10)
+    if c_res.get("ok"):
+        clist = _extract_list(c_res.get("data"))
+        if clist:
+            first = clist[0]
+            if isinstance(first, str):
+                contract = first
+            elif isinstance(first, dict):
+                contract = str(first.get("contract") or first.get("symbol") or first.get("code") or "")
+            contract = "".join(ch for ch in contract if ch.isalnum() or ch in ("_", "-"))
+
+    if contract:
+        debug["contract"] = contract
+        p_res = _fetch_otl(f"profile/{contract}?hours=0", timeout=12)
+        if p_res.get("ok") and isinstance(p_res.get("data"), dict):
+            pd = p_res["data"]
+            debug["profile_keys"] = sorted(list(pd.keys()))[:25]
+            atm_p = _safe_float(pd.get("atm_price"))
+            for key, label in (("call_wall", f"Call Wall ({contract})"), ("put_wall", f"Put Wall ({contract})")):
+                val = pd.get(key)
+                if isinstance(val, dict):
+                    val = val.get("strike") or val.get("price")
+                p = _normalize_otl_price(val, atm_p, spot_price, cme_price)
+                if p is not None:
+                    zones.append({"name": label, "price": p, "type": "BOTH", "source": "profile"})
+
+    # Deduplicate same price+label
+    dedup, used = [], set()
+    for z in zones:
+        sig = (z["name"], z["price"])
+        if sig not in used:
+            used.add(sig)
+            dedup.append(z)
+    debug["count"] = len(dedup)
+    return dedup, debug
 
 def process_whale_alerts(trades: list, spot_price: float, cme_price):
-    if not WHALE_ENABLED or not trades:
-        return
-
     with state_lock:
-        seeded = auto_state.get("whale_seeded", False)
+        whale_on = bool(auto_state.get("whale_enabled", WHALE_ENABLED))
+        min_prem = float(auto_state.get("whale_min_premium", WHALE_MIN_PREMIUM))
+        seeded = bool(auto_state.get("whale_seeded", False))
         sent_ids = list(auto_state.get("sent_whale_ids", []))
 
-    # Prothom run-e purono order gulo spam na kore shudhu ID save kore rakhbe
+    if not whale_on or not trades:
+        return
+
     if not seeded:
         with state_lock:
-            auto_state["sent_whale_ids"] = [make_trade_id(t) for t in trades][-200:]
+            seen_seed = list(dict.fromkeys([make_trade_id(t) for t in trades if isinstance(t, dict)]))
+            auto_state["sent_whale_ids"] = seen_seed[-300:]
             auto_state["whale_seeded"] = True
             save_state()
         return
@@ -269,17 +761,20 @@ def process_whale_alerts(trades: list, spot_price: float, cme_price):
     sent_set = set(sent_ids)
     new_whales = []
     for t in trades:
+        if not isinstance(t, dict):
+            continue
         tid = make_trade_id(t)
         if tid in sent_set:
             continue
-        prem = float(t.get("premium") or 0)
-        if prem >= WHALE_MIN_PREMIUM:
+        prem = _safe_float(t.get("premium"), 0.0)
+        if prem and prem >= min_prem:
             new_whales.append((tid, t))
 
+    gap_valid = _gap_is_valid(spot_price, cme_price)
     for tid, t in reversed(new_whales):
-        prem = float(t.get("premium") or 0)
+        prem = _safe_float(t.get("premium"), 0.0)
         size = t.get("size", "-")
-        strike = float(t.get("strike") or 0)
+        strike = _safe_float(t.get("strike"), 0.0) or 0.0
         symbol = t.get("symbol") or "GC"
         is_call = str(t.get("instrument_class", "")).upper() == "C"
         is_long = str(t.get("side", "")).upper() == "LONG"
@@ -299,19 +794,18 @@ def process_whale_alerts(trades: list, spot_price: float, cme_price):
 
         gap_line = ""
         spot_equiv_line = ""
-        if cme_price is not None and spot_price:
+        if gap_valid and spot_price:
             cme_gap = cme_price - spot_price
-            spot_equiv = strike - cme_gap if strike > 0 else 0
+            spot_equiv = strike - cme_gap if strike > 0 else 0.0
             spot_equiv_line = f"🎯 <b>Spot Equiv. Strike:</b> <b>${spot_equiv:.2f}</b>\n"
             gap_line = f"💱 <b>Gold Spot:</b> ${spot_price:.2f} | <b>CME:</b> ${cme_price:.2f} (Gap: {cme_gap:+.2f})\n"
         elif spot_price:
             gap_line = f"💱 <b>Gold Spot:</b> ${spot_price:.2f}\n"
 
-        ts_raw = str(t.get("timestamp") or "")
-        try:
-            dt_utc = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
-            bd_time = dt_utc.astimezone(BD_TZ).strftime("%I:%M:%S %p BD")
-        except Exception:
+        ts_epoch = _parse_ts_to_epoch(t.get("timestamp"))
+        if ts_epoch is not None:
+            bd_time = datetime.fromtimestamp(ts_epoch, tz=BD_TZ).strftime("%I:%M:%S %p BD")
+        else:
             bd_time = datetime.now(BD_TZ).strftime("%I:%M:%S %p BD")
 
         prem_k = f"${prem/1e6:.2f}M" if prem >= 1e6 else f"${round(prem/1e3)}k"
@@ -320,7 +814,7 @@ def process_whale_alerts(trades: list, spot_price: float, cme_price):
             f"━━━━━━━━━━━━━━\n"
             f"💰 <b>Premium:</b> ${prem:,.0f} ({prem_k})\n"
             f"⚡ <b>Action:</b> {action}\n"
-            f"📌 <b>Contract:</b> {symbol} | <b>Size:</b> {size} Lots\n"
+            f"📌 <b>Contract:</b> {_esc(symbol)} | <b>Size:</b> {_esc(size)} Lots\n"
             f"🏁 <b>Option Strike (CME):</b> ${strike:.2f}\n"
             f"{spot_equiv_line}"
             f"{gap_line}"
@@ -332,14 +826,16 @@ def process_whale_alerts(trades: list, spot_price: float, cme_price):
         with state_lock:
             auto_state["last_tg"] = res
             if res.get("ok"):
-                sent_ids.append(tid)
-                auto_state["sent_whale_ids"] = sent_ids[-200:]
+                if tid not in sent_set:
+                    sent_ids.append(tid)
+                    sent_set.add(tid)
+                auto_state["sent_whale_ids"] = sent_ids[-300:]
                 auto_state["last_whale_at"] = bd_time
                 save_state()
 
 def check_and_manage_trade(price: float):
     with state_lock:
-        trade = dict(auto_state["active_trade"]) if auto_state["active_trade"] else None
+        trade = dict(auto_state["active_trade"]) if auto_state.get("active_trade") else None
     if not trade:
         return
 
@@ -348,57 +844,55 @@ def check_and_manage_trade(price: float):
     sl = float(trade["sl"])
     tp1 = float(trade["tp1"])
     tp2 = float(trade["tp2"])
+    be_sent = bool(trade.get("be_sent", False))
+    tp1_hit = bool(trade.get("tp1_hit", False))
     move = (price - entry) if side == "BUY" else (entry - price)
 
-    # 1. Breakeven Trigger
-    if not trade["be_sent"] and move >= BE_TRIGGER:
+    hit_sl_raw = (price <= sl) if side == "BUY" else (price >= sl)
+    hit_tp2_raw = (price >= tp2) if side == "BUY" else (price <= tp2)
+    hit_tp1_raw = (not tp1_hit) and ((price >= tp1) if side == "BUY" else (price <= tp1))
+    hit_be_raw = (not be_sent) and (move >= BE_TRIGGER)
+
+    # 1. SL / BE Closed (checked first, 2-tick confirmed)
+    if _bump_confirm("active_sl", hit_sl_raw):
+        _reset_confirms("active_sl", "active_tp2", "active_tp1", "active_be")
+        is_be_sl = be_sent and (
+            (side == "BUY" and sl >= entry - 0.05) or (side == "SELL" and sl <= entry + 0.05)
+        )
+        if is_be_sl and move >= -0.30:
+            title = "⚪ <b>BREAKEVEN HIT — CLOSED RISK FREE</b>"
+            close_reason = "BE"
+        elif is_be_sl and move < -0.30:
+            title = "🟠 <b>BREAKEVEN SLIPPED — CLOSED IN LOSS</b>"
+            close_reason = "BE_LOSS"
+        else:
+            title = "🛑 <b>SL HIT — TRADE CLOSED</b>"
+            close_reason = "SL"
         msg = (
-            f"🛡️ <b>BREAKEVEN UPDATE — GOLD {side}</b>\n"
+            f"{title}\n"
             f"━━━━━━━━━━━━━━\n"
-            f"📍 <b>Entry:</b> ${entry:.2f}\n"
-            f"💰 <b>Current Price:</b> ${price:.2f} (+${move:.2f})\n"
-            f"🔄 <b>Action:</b> Move SL to <b>BREAKEVEN (${entry:.2f})</b>\n"
-            f"🎯 <b>Target TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
-            f"━━━━━━━━━━━━━━\n<i>Auto Risk Manager (@GoldFXZbot)</i>"
+            f"📌 <b>Side:</b> {side} | <b>Entry:</b> ${entry:.2f}\n"
+            f"🎯 <b>SL Level:</b> ${sl:.2f} | <b>Exit:</b> ${price:.2f}\n"
+            f"💵 <b>Net Move:</b> {_fmt_pnl(move)}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
         )
         res = send_telegram_message(msg)
         with state_lock:
             auto_state["last_tg"] = res
-            if res.get("ok") and auto_state["active_trade"]:
-                auto_state["active_trade"]["be_sent"] = True
-                auto_state["active_trade"]["sl"] = entry
+            if res.get("ok"):
+                auto_state["active_trade"] = None
+                auto_state["last_closed_at"] = time.time()
+                auto_state["last_close_reason"] = close_reason
                 save_state()
         return
 
-    # 2. TP1 Hit
-    if not trade["tp1_hit"]:
-        hit_tp1 = (price >= tp1) if side == "BUY" else (price <= tp1)
-        if hit_tp1:
-            msg = (
-                f"✅ <b>TP1 HIT — GOLD {side}</b>\n"
-                f"━━━━━━━━━━━━━━\n"
-                f"🎯 <b>TP1 Reached:</b> ${price:.2f} (+${move:.2f})\n"
-                f"💡 <b>Action:</b> Book partial profit &amp; hold remaining risk-free (SL @ BE ${entry:.2f})\n"
-                f"🎯 <b>Next TP2:</b> ${tp2:.2f}\n"
-                f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
-            )
-            res = send_telegram_message(msg)
-            with state_lock:
-                auto_state["last_tg"] = res
-                if res.get("ok") and auto_state["active_trade"]:
-                    auto_state["active_trade"]["tp1_hit"] = True
-                    auto_state["active_trade"]["be_sent"] = True
-                    auto_state["active_trade"]["sl"] = entry
-                    save_state()
-            return
-
-    # 3. TP2 Hit (Trade Closed)
-    hit_tp2 = (price >= tp2) if side == "BUY" else (price <= tp2)
-    if hit_tp2:
+    # 2. TP2 Full Hit (checked before BE/TP1 so gap jumps label accurately)
+    if _bump_confirm("active_tp2", hit_tp2_raw):
+        _reset_confirms("active_sl", "active_tp2", "active_tp1", "active_be")
         msg = (
             f"🏆 <b>TP2 FULL HIT — GOLD {side} CLOSED</b>\n"
             f"━━━━━━━━━━━━━━\n"
-            f"🎯 <b>Exit:</b> ${price:.2f} (+${move:.2f})\n"
+            f"🎯 <b>Exit:</b> ${price:.2f} ({_fmt_pnl(move)})\n"
             f"📍 <b>Entry was:</b> ${entry:.2f}\n"
             f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
         )
@@ -408,137 +902,476 @@ def check_and_manage_trade(price: float):
             if res.get("ok"):
                 auto_state["active_trade"] = None
                 auto_state["last_closed_at"] = time.time()
+                auto_state["last_close_reason"] = "TP2"
                 save_state()
         return
 
-    # 4. SL or Breakeven Hit (Trade Closed)
-    hit_sl = (price <= sl) if side == "BUY" else (price >= sl)
-    if hit_sl:
-        is_be = trade["be_sent"] and abs(sl - entry) < 0.01
-        title = "⚪ <b>BREAKEVEN HIT — CLOSED RISK FREE</b>" if is_be else "🛑 <b>SL HIT — TRADE CLOSED</b>"
+    # 3. TP1 Hit
+    if _bump_confirm("active_tp1", hit_tp1_raw):
+        _reset_confirms("active_tp1", "active_be")
+        new_sl = round(entry + BE_LOCK_OFFSET, 2) if side == "BUY" else round(entry - BE_LOCK_OFFSET, 2)
         msg = (
-            f"{title}\n"
+            f"✅ <b>TP1 HIT — GOLD {side}</b>\n"
             f"━━━━━━━━━━━━━━\n"
-            f"📌 <b>Side:</b> {side} | <b>Entry:</b> ${entry:.2f}\n"
-            f"💥 <b>Exit Price:</b> ${price:.2f}\n"
+            f"🎯 <b>TP1 Reached:</b> ${price:.2f} ({_fmt_pnl(move)})\n"
+            f"💡 <b>Action:</b> Book partial profit &amp; set SL to <b>${new_sl:.2f}</b> (BE +${BE_LOCK_OFFSET:.2f})\n"
+            f"🎯 <b>Next TP2:</b> ${tp2:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            if res.get("ok") and auto_state.get("active_trade"):
+                auto_state["active_trade"]["tp1_hit"] = True
+                auto_state["active_trade"]["be_sent"] = True
+                auto_state["active_trade"]["sl"] = new_sl
+                save_state()
+        return
+
+    # 4. Breakeven Trigger
+    if _bump_confirm("active_be", hit_be_raw):
+        _reset_confirms("active_be")
+        new_sl = round(entry + BE_LOCK_OFFSET, 2) if side == "BUY" else round(entry - BE_LOCK_OFFSET, 2)
+        msg = (
+            f"🛡️ <b>BREAKEVEN UPDATE — GOLD {side}</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📍 <b>Entry:</b> ${entry:.2f}\n"
+            f"💰 <b>Current Price:</b> ${price:.2f} ({_fmt_pnl(move)})\n"
+            f"🔄 <b>Action:</b> Move SL to <b>${new_sl:.2f}</b> (BE +${BE_LOCK_OFFSET:.2f} cushion)\n"
+            f"🎯 <b>Target TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Risk Manager (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            if res.get("ok") and auto_state.get("active_trade"):
+                auto_state["active_trade"]["be_sent"] = True
+                auto_state["active_trade"]["sl"] = new_sl
+                save_state()
+
+def check_pending_setup(price: float, flow_metrics: dict):
+    with state_lock:
+        setup = dict(auto_state["pending_setup"]) if auto_state.get("pending_setup") else None
+    if not setup:
+        return
+
+    side = setup["side"]
+    z_low = float(setup["zone_low"])
+    z_high = float(setup["zone_high"])
+    sl = float(setup["sl"])
+    tp1 = float(setup["tp1"])
+    tp2 = float(setup["tp2"])
+    created_ts = float(setup["created_ts"])
+    now = time.time()
+
+    # 1. Expired unfilled
+    if now - created_ts >= PENDING_EXPIRY_SECONDS:
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss")
+        msg = (
+            f"⌛ <b>SETUP EXPIRED — UNFILLED (OCO)</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Zone:</b> ${z_low:.2f} – ${z_high:.2f}\n"
+            f"💱 <b>Spot Now:</b> ${price:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            auto_state["pending_setup"] = None
+            save_state()
+        return
+
+    # 2. Invalidated before fill (flushed past SL)
+    inv_raw = (price <= sl) if side == "BUY" else (price >= sl)
+    if _bump_confirm("pending_inv", inv_raw):
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss")
+        msg = (
+            f"❌ <b>SETUP CANCELLED — SL BREACHED BEFORE FILL</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Zone:</b> ${z_low:.2f} – ${z_high:.2f}\n"
+            f"🛑 <b>SL:</b> ${sl:.2f} | <b>Spot:</b> ${price:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            auto_state["pending_setup"] = None
+            save_state()
+        return
+
+    # 3. Missed move (hit TP1 without filling zone)
+    miss_raw = (price >= tp1) if side == "BUY" else (price <= tp1)
+    if _bump_confirm("pending_miss", miss_raw):
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss")
+        msg = (
+            f"⌛ <b>SETUP CANCELLED — TP1 REACHED BEFORE FILL (OCO)</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Zone:</b> ${z_low:.2f} – ${z_high:.2f}\n"
+            f"🎯 <b>TP1:</b> ${tp1:.2f} | <b>Spot:</b> ${price:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            auto_state["pending_setup"] = None
+            save_state()
+        return
+
+    # 4. Opposite strong OTL flow flip cancels unfilled limit
+    opp_bias = "BEAR" if side == "BUY" else "BULL"
+    if flow_metrics.get("bias") == opp_bias:
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss")
+        msg = (
+            f"⚠️ <b>SETUP CANCELLED — OTL FLOW FLIPPED ({opp_bias})</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Zone:</b> ${z_low:.2f} – ${z_high:.2f}\n"
+            f"📊 <b>New Flow Ratio:</b> {flow_metrics.get('ratio_str', '--')}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            auto_state["pending_setup"] = None
+            save_state()
+        return
+
+    # 5. Zone filled -> promote to active trade
+    in_zone = (z_low <= price <= z_high)
+    if _bump_confirm("pending_fill", in_zone):
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss", "active_sl", "active_tp1", "active_tp2", "active_be")
+        fill_entry = round(price, 2)
+        emoji = "🟢" if side == "BUY" else "🔴"
+        msg = (
+            f"⚡ <b>ENTRY ZONE FILLED — {emoji} GOLD {side} ACTIVE</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📍 <b>Filled Entry:</b> ${fill_entry:.2f} (Zone ${z_low:.2f}–${z_high:.2f})\n"
+            f"🛑 <b>Hard SL:</b> ${sl:.2f}\n"
+            f"🎯 <b>TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
+            f"🛡️ <b>BE Trigger:</b> +${BE_TRIGGER:.2f} (locks +${BE_LOCK_OFFSET:.2f})\n"
             f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
         )
         res = send_telegram_message(msg)
         with state_lock:
             auto_state["last_tg"] = res
             if res.get("ok"):
-                auto_state["active_trade"] = None
-                auto_state["last_closed_at"] = time.time()
+                auto_state["pending_setup"] = None
+                auto_state["active_trade"] = {
+                    "side": side,
+                    "zone": setup["zone"],
+                    "entry": fill_entry,
+                    "sl": sl,
+                    "tp1": tp1,
+                    "tp2": tp2,
+                    "be_sent": False,
+                    "tp1_hit": False,
+                    "opened_at": datetime.now(BD_TZ).strftime("%Y-%m-%d %H:%M:%S BDT"),
+                }
                 save_state()
 
-def try_open_signal(price: float, bias: str, bull: float, bear: float):
+def _set_gate(status: str, reason: str):
     with state_lock:
-        if time.time() - auto_state["last_closed_at"] < COOLDOWN_SECONDS:
+        auto_state["gate_status"] = status
+        auto_state["gate_reason"] = reason
+
+def evaluate_and_open_signal(price: float, flow_metrics: dict, market_ctx: dict, struct_zones: list, splash_zones: list, enabled: bool):
+    now = time.time()
+    with state_lock:
+        if auto_state.get("active_trade") is not None:
+            auto_state["gate_status"] = "ACTIVE_TRADE"
+            auto_state["gate_reason"] = "Managing open trade"
+            return
+        if auto_state.get("pending_setup") is not None:
+            auto_state["gate_status"] = "PENDING_SETUP"
+            auto_state["gate_reason"] = "Waiting for Entry Zone fill"
+            return
+        last_closed = float(auto_state.get("last_closed_at") or 0.0)
+        last_reason = str(auto_state.get("last_close_reason") or "")
+        cooldowns = {k: float(v) for k, v in auto_state.get("zone_cooldowns", {}).items() if now - float(v) < 86400}
+        auto_state["zone_cooldowns"] = cooldowns
+
+    # 1. Post-close cooldown
+    req_cd = SL_COOLDOWN_SECONDS if last_reason in ("SL", "BE_LOSS") else COOLDOWN_SECONDS
+    if last_closed > 0 and (now - last_closed) < req_cd:
+        rem = int(req_cd - (now - last_closed))
+        _set_gate("COOLDOWN", f"Post-{last_reason or 'close'} cooldown ({rem}s left)")
+        return
+
+    # 2. Institutional 2:1+ Flow Gate
+    bias = flow_metrics.get("bias", "NEUTRAL")
+    if bias == "NEUTRAL":
+        _set_gate("BLOCKED_FLOW", flow_metrics.get("reason", "Neutral flow"))
+        return
+
+    side = "BUY" if bias == "BULL" else "SELL"
+
+    # 3. Splash Zone Conflict Filter (prevents buying right below SELL ZONE)
+    if side == "BUY":
+        for sz in splash_zones:
+            if sz["type"] == "SELL" and (price - 1.50 <= sz["price"] <= price + OPP_ZONE_BLOCK_DIST):
+                _set_gate("BLOCKED_SELL_ZONE", f"Overhead {sz['name']} (net ${sz['net']:,.0f}) blocks BUY")
+                return
+    else:
+        for sz in splash_zones:
+            if sz["type"] == "BUY" and (price - OPP_ZONE_BLOCK_DIST <= sz["price"] <= price + 1.50):
+                _set_gate("BLOCKED_BUY_ZONE", f"Support {sz['name']} (net ${sz['net']:,.0f}) blocks SELL")
+                return
+
+    # 4. 5m Trend, D-VWAP & Momentum Gate (GC=F)
+    if REQUIRE_TREND_FILTER:
+        if not market_ctx.get("ok"):
+            _set_gate("BLOCKED_MARKET_FEED", market_ctx.get("reason", "GC=F trend unavailable"))
+            return
+        if market_ctx.get("trend") != side:
+            _set_gate("BLOCKED_TREND", f"5m trend is {market_ctx.get('trend')} (need {side})")
+            return
+        m15 = float(market_ctx.get("mom_15m") or 0.0)
+        m30 = float(market_ctx.get("mom_30m") or 0.0)
+        if side == "BUY" and (m15 <= -MOM_BLOCK_15M or m30 <= -MOM_BLOCK_30M):
+            _set_gate("BLOCKED_MOMENTUM", f"Opposing drop mom15={m15:+.2f}, mom30={m30:+.2f}")
+            return
+        if side == "SELL" and (m15 >= MOM_BLOCK_15M or m30 >= MOM_BLOCK_30M):
+            _set_gate("BLOCKED_MOMENTUM", f"Opposing rally mom15={m15:+.2f}, mom30={m30:+.2f}")
             return
 
-    for z in KEY_ZONES:
-        if abs(price - z["price"]) <= ZONE_TOLERANCE:
-            side = None
-            if z["type"] in ("BUY", "BOTH") and bias == "BULL":
-                side = "BUY"
-            elif z["type"] in ("SELL", "BOTH") and bias == "BEAR":
-                side = "SELL"
+    # 5. Dynamic Zone Proximity (no hardcoded $3650)
+    all_zones = list(splash_zones) + list(struct_zones)
+    if not all_zones:
+        _set_gate("WAITING_DYNAMIC_ZONES", "No live OTL structural or splash zones loaded yet")
+        return
 
-            if not side:
-                continue
+    matches = [
+        z for z in all_zones
+        if z.get("type") in (side, "BOTH") and abs(price - float(z["price"])) <= ZONE_TOLERANCE
+    ]
+    if not matches:
+        _set_gate("WAITING_ZONE", f"{side} aligned, but spot ${price:.2f} not within ±${ZONE_TOLERANCE:.2f} of a live zone")
+        return
 
-            entry = round(price, 2)
-            if side == "BUY":
-                sl = round(entry - SL_POINTS, 2)
-                tp1 = round(entry + TP1_POINTS, 2)
-                tp2 = round(entry + TP2_POINTS, 2)
-                emoji = "🟢"
-            else:
-                sl = round(entry + SL_POINTS, 2)
-                tp1 = round(entry - TP1_POINTS, 2)
-                tp2 = round(entry - TP2_POINTS, 2)
-                emoji = "🔴"
+    matches.sort(key=lambda z: (0 if z.get("source") == "splash" else 1, abs(price - float(z["price"]))))
 
-            msg = (
-                f"{emoji} <b>AUTO GOLD {side} SIGNAL</b>\n"
-                f"━━━━━━━━━━━━━━\n"
-                f"📍 <b>Zone:</b> {z['name']} (${z['price']:.2f})\n"
-                f"📊 <b>OTL Flow:</b> {bias} (Bull ${bull/1e6:.2f}M vs Bear ${bear/1e6:.2f}M)\n"
-                f"💵 <b>Entry:</b> ${entry:.2f}\n"
-                f"🛑 <b>SL:</b> ${sl:.2f}\n"
-                f"🎯 <b>TP1:</b> ${tp1:.2f}\n"
-                f"🎯 <b>TP2:</b> ${tp2:.2f}\n"
-                f"🛡️ <b>BE Trigger:</b> Auto alert at +${BE_TRIGGER:.2f}\n"
-                f"━━━━━━━━━━━━━━\n<i>Auto Engine (@GoldFXZbot)</i>"
-            )
-            res = send_telegram_message(msg)
-            with state_lock:
-                auto_state["last_tg"] = res
-                if res.get("ok"):
-                    auto_state["active_trade"] = {
-                        "side": side,
-                        "zone": z["name"],
-                        "entry": entry,
-                        "sl": sl,
-                        "tp1": tp1,
-                        "tp2": tp2,
-                        "be_sent": False,
-                        "tp1_hit": False,
-                        "opened_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
-                    }
-                    auto_state["last_signal_zone"] = z["name"]
-                    save_state()
-            return
+    bucket = int(round(price / 5.0) * 5)
+    b_key = f"{side}:B{bucket}"
+    selected = None
+    for z in matches:
+        z_key = f"{side}:{z['name']}"
+        if (now - cooldowns.get(z_key, 0.0) >= ZONE_COOLDOWN_SECONDS) and (now - cooldowns.get(b_key, 0.0) >= ZONE_COOLDOWN_SECONDS):
+            selected = (z, z_key)
+            break
+
+    if not selected:
+        _set_gate("BLOCKED_ZONE_COOLDOWN", f"Zone/bucket {b_key} on {ZONE_COOLDOWN_SECONDS // 60}m cooldown")
+        return
+
+    z, z_key = selected
+    if not enabled:
+        _set_gate(f"READY_PAUSED_{side}", f"Signal ready at {z['name']} (${z['price']:.2f}) but auto engine paused")
+        return
+
+    # Build Confluence String
+    ratio_str = flow_metrics.get("ratio_str", "--")
+    r_bull = flow_metrics.get("recent_bull", 0.0) / 1e6
+    r_bear = flow_metrics.get("recent_bear", 0.0) / 1e6
+    vwap_val = market_ctx.get("dvwap_spot")
+    vwap_txt = f"D-VWAP ${vwap_val:.2f}" if vwap_val is not None else "EMA20/50"
+    conf_line = f"{_esc(z['name'])} (${z['price']:.2f}) + {ratio_str} {bias} Flow + {vwap_txt}"
+
+    emoji = "🟢" if side == "BUY" else "🔴"
+
+    if AUTO_ENTRY_MODE == "PULLBACK":
+        if side == "BUY":
+            anchor_high = min(price - PULLBACK_OFFSET, float(z["price"]) + 1.00)
+            zone_high = round(max(price - MAX_PENDING_DISTANCE, min(price - 0.50, anchor_high)), 2)
+            zone_low = round(zone_high - ENTRY_ZONE_WIDTH, 2)
+            entry_mid = round((zone_low + zone_high) / 2.0, 2)
+            sl = round(entry_mid - SL_POINTS, 2)
+            tp1 = round(entry_mid + TP1_POINTS, 2)
+            tp2 = round(entry_mid + TP2_POINTS, 2)
+        else:
+            anchor_low = max(price + PULLBACK_OFFSET, float(z["price"]) - 1.00)
+            zone_low = round(min(price + MAX_PENDING_DISTANCE, max(price + 0.50, anchor_low)), 2)
+            zone_high = round(zone_low + ENTRY_ZONE_WIDTH, 2)
+            entry_mid = round((zone_low + zone_high) / 2.0, 2)
+            sl = round(entry_mid + SL_POINTS, 2)
+            tp1 = round(entry_mid - TP1_POINTS, 2)
+            tp2 = round(entry_mid - TP2_POINTS, 2)
+
+        rr1 = TP1_POINTS / SL_POINTS
+        rr2 = TP2_POINTS / SL_POINTS
+        msg = (
+            f"{emoji} <b>AUTO GOLD {side} SETUP — PULLBACK ZONE</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📍 <b>Entry Zone:</b> ${zone_low:.2f} – ${zone_high:.2f} (${ENTRY_ZONE_WIDTH:.2f})\n"
+            f"🛑 <b>Hard SL (mid):</b> ${sl:.2f} (-${SL_POINTS:.2f})\n"
+            f"🎯 <b>TP1 (mid):</b> ${tp1:.2f} (+${TP1_POINTS:.2f} | {rr1:.2f}:1)\n"
+            f"🎯 <b>TP2 (mid):</b> ${tp2:.2f} (+${TP2_POINTS:.2f} | {rr2:.2f}:1)\n"
+            f"🧩 <b>Confluence:</b> {conf_line}\n"
+            f"📊 <b>OTL {FLOW_WINDOW_MINUTES}m Flow:</b> Bull ${r_bull:.2f}M vs Bear ${r_bear:.2f}M ({ratio_str})\n"
+            f"⚡ <b>Live Spot:</b> ${price:.2f} | OCO • BE @ +${BE_TRIGGER:.2f} • Exp {PENDING_EXPIRY_SECONDS // 60}m\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        with state_lock:
+            auto_state["last_tg"] = res
+            if res.get("ok"):
+                auto_state["pending_setup"] = {
+                    "side": side,
+                    "zone": z["name"],
+                    "zone_low": zone_low,
+                    "zone_high": zone_high,
+                    "entry_mid": entry_mid,
+                    "sl": sl,
+                    "tp1": tp1,
+                    "tp2": tp2,
+                    "created_ts": now,
+                    "created_at": datetime.now(BD_TZ).strftime("%Y-%m-%d %H:%M:%S BDT"),
+                }
+                auto_state["zone_cooldowns"][z_key] = now
+                auto_state["zone_cooldowns"][b_key] = now
+                auto_state["last_signal_zone"] = z["name"]
+                auto_state["gate_status"] = f"PENDING_{side}"
+                auto_state["gate_reason"] = f"Sent pullback zone ${zone_low:.2f}-${zone_high:.2f}"
+                save_state()
+        return
+
+    # Direct MARKET mode (if AUTO_ENTRY_MODE=MARKET)
+    entry = round(price, 2)
+    if side == "BUY":
+        sl = round(entry - SL_POINTS, 2)
+        tp1 = round(entry + TP1_POINTS, 2)
+        tp2 = round(entry + TP2_POINTS, 2)
+    else:
+        sl = round(entry + SL_POINTS, 2)
+        tp1 = round(entry - TP1_POINTS, 2)
+        tp2 = round(entry - TP2_POINTS, 2)
+
+    msg = (
+        f"{emoji} <b>AUTO GOLD {side} SIGNAL</b>\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"🧩 <b>Confluence:</b> {conf_line}\n"
+        f"📊 <b>OTL {FLOW_WINDOW_MINUTES}m Flow:</b> Bull ${r_bull:.2f}M vs Bear ${r_bear:.2f}M ({ratio_str})\n"
+        f"💵 <b>Entry:</b> ${entry:.2f}\n"
+        f"🛑 <b>SL:</b> ${sl:.2f}\n"
+        f"🎯 <b>TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
+        f"🛡️ <b>BE Trigger:</b> +${BE_TRIGGER:.2f} (locks +${BE_LOCK_OFFSET:.2f})\n"
+        f"━━━━━━━━━━━━━━\n<i>Auto Engine (@GoldFXZbot)</i>"
+    )
+    res = send_telegram_message(msg)
+    with state_lock:
+        auto_state["last_tg"] = res
+        if res.get("ok"):
+            _reset_confirms("active_sl", "active_tp1", "active_tp2", "active_be")
+            auto_state["active_trade"] = {
+                "side": side,
+                "zone": z["name"],
+                "entry": entry,
+                "sl": sl,
+                "tp1": tp1,
+                "tp2": tp2,
+                "be_sent": False,
+                "tp1_hit": False,
+                "opened_at": datetime.now(BD_TZ).strftime("%Y-%m-%d %H:%M:%S BDT"),
+            }
+            auto_state["zone_cooldowns"][z_key] = now
+            auto_state["zone_cooldowns"][b_key] = now
+            auto_state["last_signal_zone"] = z["name"]
+            auto_state["gate_status"] = f"ACTIVE_{side}"
+            auto_state["gate_reason"] = f"Opened market {side} at ${entry:.2f}"
+            save_state()
 
 def auto_signal_loop():
-    last_otl_fetch = 0
-    last_cme_fetch = 0
-    cached_bias, cached_bull, cached_bear = "NEUTRAL", 0.0, 0.0
+    last_otl_fetch = 0.0
+    last_cme_fetch = 0.0
+    last_zones_fetch = 0.0
+
     cached_cme = None
+    cached_flow = {"bias": "NEUTRAL", "reason": "Waiting for OTL data"}
+    cached_splash_zones = []
+    cached_struct_zones = []
+    cached_market_ctx = {"ok": False, "reason": "Waiting for GC=F 5m data"}
 
     while True:
         try:
             with state_lock:
-                enabled = auto_state["enabled"]
-                has_trade = auto_state["active_trade"] is not None
+                enabled = bool(auto_state.get("enabled", AUTO_ENABLED))
 
             gp = get_gold_price()
-            price = gp.get("price")
-            if price:
-                price = float(price)
+            raw_price = _safe_float(gp.get("price"))
+            source = str(gp.get("source") or "")
+
+            if raw_price and raw_price > 0:
+                price, guard_err = sanitize_price(raw_price, source)
+                if price is None:
+                    with state_lock:
+                        auto_state["last_error"] = guard_err
+                        auto_state["last_check"] = datetime.now(BD_TZ).strftime("%H:%M:%S BDT")
+                    time.sleep(CHECK_INTERVAL)
+                    continue
+
                 with state_lock:
                     auto_state["last_price"] = price
-                    auto_state["last_check"] = time.strftime("%H:%M:%S UTC", time.gmtime())
+                    auto_state["last_price_source"] = source
+                    auto_state["last_check"] = datetime.now(BD_TZ).strftime("%H:%M:%S BDT")
                     auto_state["last_error"] = ""
 
-                # Fast trade management (every 3s)
-                if enabled and has_trade:
-                    check_and_manage_trade(price)
-
                 now = time.time()
-                # Cache CME Futures price (every 60s)
+
+                # Refresh CME quote + 5m Trend/D-VWAP/Momentum (every 60s)
                 if now - last_cme_fetch >= 60:
+                    last_cme_fetch = now
                     cme_res = get_cme_gold()
                     if cme_res.get("ok"):
                         cached_cme = float(cme_res["price"])
                         with state_lock:
                             auto_state["last_cme"] = cached_cme
-                    last_cme_fetch = now
+                    cached_market_ctx = fetch_market_context(price)
+                    with state_lock:
+                        auto_state["market_ctx"] = cached_market_ctx
 
-                # Fetch OTL (every 25s) for Whale Alerts + Signal Bias
+                # Refresh OTL Flow + Splash Zones + Whale Alerts (every 25s)
                 if now - last_otl_fetch >= 25:
-                    otl_res = get_otl_bubbles()
                     last_otl_fetch = now
-                    if otl_res.get("ok") and isinstance(otl_res.get("trades"), list):
-                        trades = otl_res["trades"]
-                        cached_bias, cached_bull, cached_bear = calc_bias_from_trades(trades)
+                    otl_res = get_otl_bubbles()
+                    if otl_res.get("ok"):
+                        trades = _extract_list(otl_res.get("trades"))
+                        cached_flow, cached_splash_zones = calc_flow_metrics(trades, price, cached_cme)
                         with state_lock:
-                            auto_state["last_bias"] = cached_bias
+                            auto_state["last_bias"] = cached_flow["bias"]
+                            auto_state["flow_metrics"] = cached_flow
+                            auto_state["splash_zones"] = cached_splash_zones[:20]
                         process_whale_alerts(trades, price, cached_cme)
+                    else:
+                        with state_lock:
+                            auto_state["last_error"] = str(otl_res.get("error") or "OTL fetch error")
 
-                # Open new auto signal only when no trade is active
-                if enabled and not has_trade:
-                    try_open_signal(price, cached_bias, cached_bull, cached_bear)
+                # Refresh Dynamic OTL Structural Zones (every 60s)
+                if now - last_zones_fetch >= 60:
+                    last_zones_fetch = now
+                    cached_struct_zones, z_debug = fetch_structural_zones(price, cached_cme)
+                    with state_lock:
+                        auto_state["dynamic_zones"] = cached_struct_zones
+                        auto_state["zone_debug"] = z_debug
+
+                # Trade Management / Pending OCO / Signal Evaluation
+                with state_lock:
+                    has_active = auto_state.get("active_trade") is not None
+                    has_pending = auto_state.get("pending_setup") is not None
+
+                if enabled and has_active:
+                    check_and_manage_trade(price)
+                elif enabled and has_pending:
+                    check_pending_setup(price, cached_flow)
+                else:
+                    evaluate_and_open_signal(
+                        price,
+                        cached_flow,
+                        cached_market_ctx,
+                        cached_struct_zones,
+                        cached_splash_zones,
+                        enabled,
+                    )
+            else:
+                with state_lock:
+                    auto_state["last_error"] = str(gp.get("error") or "Gold price fetch failed")
         except Exception as e:
             with state_lock:
                 auto_state["last_error"] = str(e)
@@ -551,61 +1384,57 @@ def start_auto_engine():
     t = threading.Thread(target=auto_signal_loop, daemon=True)
     t.start()
 
+# ================= STATUS & CONTROL ENDPOINTS =================
 @app.get("/api/auto-status")
 def get_auto_status():
     with state_lock:
         return {
             **auto_state,
-            "sent_whales_count": len(auto_state.get("sent_whale_ids", []))
+            "sent_whales_count": len(auto_state.get("sent_whale_ids", [])),
+        }
+
+@app.get("/api/auto-gate")
+def get_auto_gate():
+    with state_lock:
+        return {
+            "enabled": auto_state.get("enabled"),
+            "entry_mode": auto_state.get("entry_mode"),
+            "price": auto_state.get("last_price"),
+            "price_source": auto_state.get("last_price_source"),
+            "cme": auto_state.get("last_cme"),
+            "gate_status": auto_state.get("gate_status"),
+            "gate_reason": auto_state.get("gate_reason"),
+            "flow": auto_state.get("flow_metrics"),
+            "market": auto_state.get("market_ctx"),
+            "splash_zones": auto_state.get("splash_zones", [])[:8],
+            "dynamic_zones": auto_state.get("dynamic_zones", []),
+            "zone_debug": auto_state.get("zone_debug", {}),
+            "active_trade": auto_state.get("active_trade"),
+            "pending_setup": auto_state.get("pending_setup"),
+            "last_error": auto_state.get("last_error"),
+            "last_check": auto_state.get("last_check"),
         }
 
 @app.post("/api/auto-toggle")
 def toggle_auto_signal():
     with state_lock:
-        auto_state["enabled"] = not auto_state["enabled"]
+        auto_state["enabled"] = not auto_state.get("enabled", True)
         save_state()
         return {"ok": True, "enabled": auto_state["enabled"]}
 
 @app.get("/api/auto-reset")
-def reset_auto_trade():
+def reset_auto_trade(clear_cooldowns: bool = False):
     with state_lock:
         auto_state["active_trade"] = None
-        auto_state["last_closed_at"] = 0
+        auto_state["pending_setup"] = None
+        auto_state["last_closed_at"] = 0.0
+        auto_state["last_close_reason"] = ""
+        if clear_cooldowns:
+            auto_state["zone_cooldowns"] = {}
+        _reset_confirms("active_sl", "active_tp1", "active_tp2", "active_be", "pending_fill", "pending_inv", "pending_miss")
         save_state()
-        return {"ok": True, "message": "Active trade cleared."}
-# ========================================================================
-# ================= OPTION B: OTL QUANT & CONTRACT ENDPOINTS =================
-def _fetch_otl(path: str, timeout: int = 12):
-    if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
-        return {"ok": False, "error": "OTL credentials set kora hoyni."}
-    url = f"https://live.otldata.com/api/options/{path}"
-    try:
-        r = otl_get(url, timeout=timeout)
-        if r.status_code == 401:
-            return {"ok": False, "error": "OTL login/cookie failed (401)."}
-        if r.status_code != 200:
-            return {"ok": False, "error": f"OTL HTTP {r.status_code}"}
-        return {"ok": True, "data": r.json()}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": True, "message": "Active trade & pending setup cleared."}
 
-@app.get("/api/otl-contracts")
-def get_otl_contracts():
-    return _fetch_otl("active-contracts")
-
-@app.get("/api/otl-snapshots")
-def get_otl_snapshots(hours: int = 1, limit: int = 1):
-    return _fetch_otl(f"snapshots?hours={hours}&limit={limit}")
-
-@app.get("/api/otl-chart-data/{contract}")
-def get_otl_chart_data(contract: str, hours: int = 0, candles: int = 0):
-    return _fetch_otl(f"chart-data/{contract}?hours={hours}&candles={candles}", timeout=20)
-
-@app.get("/api/otl-profile/{contract}")
-def get_otl_profile(contract: str, hours: int = 0):
-    return _fetch_otl(f"profile/{contract}?hours={hours}")
-# ============================================================================
 @app.get("/")
 def dashboard():
     return FileResponse("index.html")
-    
