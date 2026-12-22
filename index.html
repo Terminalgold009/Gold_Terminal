@@ -311,7 +311,7 @@
         <div class="kpi-sub mono" id="kpiCvdSub">CVD: 0.00 · Vol: 0.00</div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">Gamma Flip / Avg IV</div>
+        <div class="kpi-label">Gamma Flip (Spot Eq.)</div>
         <div class="kpi-val gold mono" id="kpiFlipVal">$3,613.50</div>
         <div class="kpi-sub mono" id="kpiFlipDist">IV: -- · D-VWAP: --</div>
       </div>
@@ -438,8 +438,8 @@
       <div class="panel bottom-grid">
         <div>
           <div class="side-head">
-            <h3>KEY LEVELS LADDER</h3>
-            <span class="mono" style="font-size:9.5px;color:#64748b">PRICE · DIST</span>
+            <h3>KEY LEVELS LADDER (SPOT EQ.)</h3>
+            <span class="mono" style="font-size:9.5px;color:#64748b">SPOT PRICE · DIST</span>
           </div>
           <div id="ladderList" class="mono"></div>
         </div>
@@ -672,31 +672,42 @@
     scheduleDraw();
   }
 
+  function effOffset() { return priceOffset + manualOffset; }
+
+  // Futures (GC) প্রাইসকে Live Spot (XAUUSD) প্রাইসে কনভার্ট করে
+  function futuresToSpot(futPrice) {
+    const p = Number(futPrice);
+    if (!isFinite(p) || p <= 0) return p;
+    if (cmePrice !== null && liveSpot !== null) {
+      const basis = cmePrice - liveSpot;
+      return p - basis;
+    }
+    return p;
+  }
+
   function rebuildKeyLevels() {
     const s = latestSnapshot;
-    const spotP = liveSpot || (s ? Number(s.atm_price) : 3600);
+    const spotP = liveSpot || (s ? futuresToSpot(Number(s.atm_price)) : 3600);
     const levels = [
-      { label: `Call Wall (${activeContract})`, short: 'CW', price: callWallPrice, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
-      { label: `Put Wall (${activeContract})`, short: 'PW', price: putWallPrice, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
-      { label: 'Gamma Flip', short: 'FLIP', price: dynamicFlip, cls: 'flip', color: '#f43f5e', dash: [] },
+      { label: `Call Wall (${activeContract})`, short: 'CW', price: futuresToSpot(callWallPrice), futPrice: callWallPrice, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
+      { label: `Put Wall (${activeContract})`, short: 'PW', price: futuresToSpot(putWallPrice), futPrice: putWallPrice, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
+      { label: 'Gamma Flip', short: 'FLIP', price: futuresToSpot(dynamicFlip), futPrice: dynamicFlip, cls: 'flip', color: '#f43f5e', dash: [] },
       { label: 'Spot Gold', short: 'SPOT', price: spotP, cls: 'spot', color: '#facc15', dash: [3, 3], isSpot: true }
     ];
-    if (vannaFlipPrice !== null) levels.push({ label: 'Vanna Flip', short: 'V-FLIP', price: vannaFlipPrice, cls: 'vanna', color: '#22d3ee', dash: [6, 3] });
-    if (vannaMagnetPrice !== null) levels.push({ label: 'Vanna Magnet', short: 'V-MAG', price: vannaMagnetPrice, cls: 'vanna', color: '#06b6d4', dash: [3, 3] });
-    if (charmPinPrice !== null) levels.push({ label: 'Charm Pin', short: 'C-PIN', price: charmPinPrice, cls: 'charm', color: '#fb923c', dash: [5, 3] });
+    if (vannaFlipPrice !== null) levels.push({ label: 'Vanna Flip', short: 'V-FLIP', price: futuresToSpot(vannaFlipPrice), futPrice: vannaFlipPrice, cls: 'vanna', color: '#22d3ee', dash: [6, 3] });
+    if (vannaMagnetPrice !== null) levels.push({ label: 'Vanna Magnet', short: 'V-MAG', price: futuresToSpot(vannaMagnetPrice), futPrice: vannaMagnetPrice, cls: 'vanna', color: '#06b6d4', dash: [3, 3] });
+    if (charmPinPrice !== null) levels.push({ label: 'Charm Pin', short: 'C-PIN', price: futuresToSpot(charmPinPrice), futPrice: charmPinPrice, cls: 'charm', color: '#fb923c', dash: [5, 3] });
     if (s) {
-      if (s.above_poc) levels.push({ label: 'Above POC', short: 'A-POC', price: Number(s.above_poc), cls: 'va', color: '#a855f7', dash: [5, 4] });
-      if (s.under_poc) levels.push({ label: 'Under POC', short: 'U-POC', price: Number(s.under_poc), cls: 'va', color: '#a855f7', dash: [5, 4] });
-      if (s.max_1d) levels.push({ label: '1D EM Max', short: 'EM MAX', price: Number(s.max_1d), cls: '', color: '#94a3b8', dash: [3, 4] });
-      if (s.min_1d) levels.push({ label: '1D EM Min', short: 'EM MIN', price: Number(s.min_1d), cls: '', color: '#94a3b8', dash: [3, 4] });
-      if (s.poc) levels.push({ label: 'Max Pain / POC', short: 'POC', price: Number(s.poc), cls: 'poc', color: '#38bdf8', dash: [6, 3] });
+      if (s.above_poc) levels.push({ label: 'Above POC', short: 'A-POC', price: futuresToSpot(Number(s.above_poc)), futPrice: Number(s.above_poc), cls: 'va', color: '#a855f7', dash: [5, 4] });
+      if (s.under_poc) levels.push({ label: 'Under POC', short: 'U-POC', price: futuresToSpot(Number(s.under_poc)), futPrice: Number(s.under_poc), cls: 'va', color: '#a855f7', dash: [5, 4] });
+      if (s.max_1d) levels.push({ label: '1D EM Max', short: 'EM MAX', price: futuresToSpot(Number(s.max_1d)), futPrice: Number(s.max_1d), cls: '', color: '#94a3b8', dash: [3, 4] });
+      if (s.min_1d) levels.push({ label: '1D EM Min', short: 'EM MIN', price: futuresToSpot(Number(s.min_1d)), futPrice: Number(s.min_1d), cls: '', color: '#94a3b8', dash: [3, 4] });
+      if (s.poc) levels.push({ label: 'Max Pain / POC', short: 'POC', price: futuresToSpot(Number(s.poc)), futPrice: Number(s.poc), cls: 'poc', color: '#38bdf8', dash: [6, 3] });
     }
     KEY_LEVELS = levels;
     renderLadder();
     scheduleDraw();
   }
-
-  function effOffset() { return priceOffset + manualOffset; }
 
   function onManualOffsetChange() {
     const val = parseFloat(document.getElementById('manualOffsetInput').value);
@@ -712,6 +723,7 @@
     }
     markCandlesDirty();
     updateOffsetBadge();
+    rebuildKeyLevels();
     updateQuantAnalytics();
     renderTape();
     scheduleDraw();
@@ -784,7 +796,8 @@
       } else if (k.isSpot) {
         distHtml = `<span class="dist" style="color:#fbbf24">LIVE</span>`;
       }
-      return `<div class="ladder-row ${k.cls}"><span>${k.label}</span><span>$${k.price.toFixed(2)}</span>${distHtml}</div>`;
+      const titleAttr = k.futPrice ? `title="GC Futures: $${k.futPrice.toFixed(2)}"` : '';
+      return `<div class="ladder-row ${k.cls}" ${titleAttr}><span>${k.label}</span><span>$${k.price.toFixed(2)}</span>${distHtml}</div>`;
     }).join('');
   }
 
@@ -832,7 +845,7 @@
     document.getElementById('kpiSpot').textContent = '$' + syncedPrice.toFixed(2);
     const ivTxt = latestSnapshot && latestSnapshot.avg_iv ? `${(Number(latestSnapshot.avg_iv) * 100).toFixed(1)}%` : '--';
     const vwapTxt = latestDVWAP ? `$${latestDVWAP.toFixed(1)}` : '--';
-    document.getElementById('kpiFlipVal').textContent = `$${dynamicFlip.toFixed(2)}`;
+    document.getElementById('kpiFlipVal').textContent = `$${futuresToSpot(dynamicFlip).toFixed(2)}`;
     document.getElementById('kpiFlipDist').textContent = `IV: ${ivTxt} · D-VWAP: ${vwapTxt}`;
     const spotObj = KEY_LEVELS.find(k => k.isSpot);
     if (spotObj) spotObj.price = syncedPrice;
@@ -917,7 +930,7 @@
       if (!res.ok || !res.data || !Array.isArray(res.data.strikes)) return;
       const d = res.data;
       let maxCall = -1, maxPut = -1, cw = callWallPrice, pw = putWallPrice;
-      const ref = latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3600);
+      const ref = latestSnapshot ? Number(latestSnapshot.atm_price) : (cmePrice || liveSpot || 3600);
       for (let i = 0; i < d.strikes.length; i++) {
         const strike = Number(d.strikes[i]);
         if (isNaN(strike) || strike >= 8000 || strike < ref - 1500) continue;
@@ -926,7 +939,7 @@
         if (pVal > maxPut) { maxPut = pVal; pw = strike; }
       }
       callWallPrice = cw; putWallPrice = pw;
-      document.getElementById('qWalls').textContent = `CW $${cw.toFixed(0)} / PW $${pw.toFixed(0)}`;
+      document.getElementById('qWalls').textContent = `CW $${futuresToSpot(cw).toFixed(0)} / PW $${futuresToSpot(pw).toFixed(0)}`;
       rebuildKeyLevels();
     } catch (e) {} finally { profInFlight = false; }
   }
@@ -969,7 +982,7 @@
       document.getElementById('qGexVals').textContent = `${totalGex.toFixed(0)} / ${gex0.toFixed(0)}`;
       document.getElementById('qDeltaVals').textContent = `${netDelta >= 0 ? '+' : ''}${netDelta.toFixed(1)} / ${delta0 >= 0 ? '+' : ''}${delta0.toFixed(1)}`;
       document.getElementById('qAvgIv').textContent = `${(Number(s.avg_iv || 0) * 100).toFixed(2)}% / ±$${Number(s.exp_move || 0).toFixed(2)}`;
-      document.getElementById('qEmPain').textContent = `$${Number(s.min_1d || 0).toFixed(0)}–$${Number(s.max_1d || 0).toFixed(0)} / $${Number(s.max_pain || 0).toFixed(0)}`;
+      document.getElementById('qEmPain').textContent = `$${futuresToSpot(Number(s.min_1d || 0)).toFixed(0)}–$${futuresToSpot(Number(s.max_1d || 0)).toFixed(0)} / $${futuresToSpot(Number(s.max_pain || 0)).toFixed(0)}`;
       rebuildKeyLevels();
       updateQuantAnalytics();
     } catch (e) {} finally { snapInFlight = false; }
@@ -977,14 +990,16 @@
 
   function exportCSV() {
     if (!rawTrades.length) { alert('Kono OTL trade load hoyni ekhono.'); return; }
-    const cols = ['timestamp', 'symbol', 'instrument_class', 'side', 'code', 'strike', 'size', 'premium', 'underlying_price'];
+    const cols = ['timestamp', 'symbol', 'instrument_class', 'side', 'code', 'strike', 'size', 'premium', 'futures_price', 'spot_eq_price'];
     const lines = [cols.join(',')];
     rawTrades.forEach(t => {
       const c = classify(t);
+      const fp = parseFloat(t.underlying_price);
+      const sp = isNaN(fp) ? '' : futuresToSpot(fp).toFixed(2);
       lines.push([
         `"${(t.timestamp || '').replace(/"/g, '""')}"`, `"${(t.symbol || 'GC').replace(/"/g, '""')}"`,
         `"${(t.instrument_class || '').replace(/"/g, '""')}"`, `"${(t.side || '').replace(/"/g, '""')}"`,
-        c.code, t.strike ?? '', t.size ?? '', t.premium ?? '', t.underlying_price ?? ''
+        c.code, t.strike ?? '', t.size ?? '', t.premium ?? '', t.underlying_price ?? '', sp
       ].join(','));
     });
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -1077,8 +1092,8 @@
       document.getElementById('qTopPuts').textContent = `${topOf(byCode.LP)} | ${topOf(byCode.SP)}`;
     }
     const gexTxt = document.getElementById('gexPill').textContent, isShortGamma = gexTxt === 'SHORT GAMMA';
-    const cwTxt = `$${callWallPrice.toFixed(0)}`, pwTxt = `$${putWallPrice.toFixed(0)}`;
-    const magTxt = latestSnapshot && latestSnapshot.poc ? `$${Number(latestSnapshot.poc).toFixed(0)}` : pwTxt;
+    const cwTxt = `$${futuresToSpot(callWallPrice).toFixed(0)}`, pwTxt = `$${futuresToSpot(putWallPrice).toFixed(0)}`;
+    const magTxt = latestSnapshot && latestSnapshot.poc ? `$${futuresToSpot(Number(latestSnapshot.poc)).toFixed(0)}` : pwTxt;
     const planTxt = isShortGamma ? `Plan: Short Gamma — Fade rallies near Magnet ${magTxt} / CW ${cwTxt} | Target PW ${pwTxt}` : (gexTxt === 'LONG GAMMA' ? `Plan: Long Gamma — Buy dips near PW ${pwTxt} | Fade Magnet ${magTxt} / CW ${cwTxt}` : '');
     const gateBar = document.getElementById('gateBar'), gateTitle = document.getElementById('gateTitle'), gateDetail = document.getElementById('gateDetail');
     const momDir = (mom15 >= 0 && mom30 >= 0) ? 'BULL' : ((mom15 < 0 && mom30 < 0) ? 'BEAR' : 'MIXED');
@@ -1278,7 +1293,7 @@
         }
         liveSpot = refRaw + effOffset();
       } else { liveSpot = fetchedPrice + manualOffset; }
-      updateOffsetBadge(); updateKPIPriceDisplay(liveSpot, false); updateQuantAnalytics(); scheduleDraw();
+      updateOffsetBadge(); rebuildKeyLevels(); updateKPIPriceDisplay(liveSpot, false); updateQuantAnalytics(); scheduleDraw();
     } finally { offsetInFlight = false; }
   }
 
@@ -1288,7 +1303,13 @@
     try {
       const r = await fetchWithTimeout('/api/cme-gold', {}, 8000);
       const d = await r.json();
-      if (d.ok && d.price) { cmePrice = Number(d.price); document.getElementById('kpiCme').textContent = '$' + cmePrice.toFixed(2); updateBasis(); updateQuantAnalytics(); }
+      if (d.ok && d.price) {
+        cmePrice = Number(d.price);
+        document.getElementById('kpiCme').textContent = '$' + cmePrice.toFixed(2);
+        updateBasis();
+        rebuildKeyLevels();
+        updateQuantAnalytics();
+      }
       else { document.getElementById('kpiCmeSub').textContent = 'CME unavailable'; }
     } catch (e) { document.getElementById('kpiCmeSub').textContent = 'CME Offline'; }
     finally { cmeInFlight = false; }
@@ -1485,7 +1506,7 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // LEFT VOLUME + DELTA PROFILE
+    // LEFT VOLUME + DELTA PROFILE (Converted from Futures to Spot Eq.)
     if (OPTS.otlZone) {
       const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
@@ -1493,7 +1514,8 @@
       const bins = {};
       if (rawTrades.length > 0) {
         rawTrades.forEach(t => {
-          const prem = Number(t.premium) || 0, pr = parseFloat(t.underlying_price);
+          const prem = Number(t.premium) || 0;
+          const pr = futuresToSpot(parseFloat(t.underlying_price));
           if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
           const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
           const key = Math.floor(pr / binSize) * binSize;
@@ -1694,18 +1716,22 @@
     const laidOut = layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16);
     laidOut.forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // OTL BUBBLES + AMOUNT & BUY/SELL/HEDGE LABELS
+    // OTL BUBBLES + AMOUNT & BUY/SELL/HEDGE LABELS (Mapped to Spot Eq.)
     if (OPTS.otl && candles.length > 0) {
       const barMs = TF_MS[currentTF] || 60000, firstT = getCandleAt(pack, 0).time;
       const wStart = firstT + leftBarIdx * barMs, wEnd = firstT + (rightBarIdx + 1) * barMs;
       const ff = document.getElementById('flowFilter').value, minPrem = Number(document.getElementById('minPrem').value) || 0;
       const list = rawTrades.filter(t => {
-        const ts = new Date(t.timestamp).getTime(), pr = parseFloat(t.underlying_price);
+        const ts = new Date(t.timestamp).getTime();
+        const pr = futuresToSpot(parseFloat(t.underlying_price));
         return (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem && !isNaN(ts) && ts >= wStart && ts <= wEnd && !isNaN(pr) && pr >= minP && pr <= maxP;
       }).sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0));
 
       list.forEach(t => {
-        const ts = new Date(t.timestamp).getTime(), pr = parseFloat(t.underlying_price), prem = Number(t.premium) || 0;
+        const ts = new Date(t.timestamp).getTime();
+        const futPr = parseFloat(t.underlying_price);
+        const pr = futuresToSpot(futPr);
+        const prem = Number(t.premium) || 0;
         const gIdx = Math.round((ts - firstT) / barMs);
         const x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
         const y = toY(pr), r = splashRadius(prem), c = classify(t);
@@ -1715,7 +1741,6 @@
         ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 400000 ? 0.92 : 0.80; ctx.fill();
         ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
 
-        // Inner label: e.g. 480K / HEDGE
         const amtTxt = fmtCompactK(prem);
         const sideTxt = c.group;
         ctx.font = 'bold 8.5px Consolas, monospace';
@@ -1729,12 +1754,11 @@
           ctx.fillText(amtTxt, x, y + 3);
         }
 
-        // Crisp pill badge right beside bubble for instant readability
         const tag = `${amtTxt} ${sideTxt}`;
         drawPill(ctx, tag, x + r + 4, y, 'rgba(5,8,15,0.88)', c.ring, c.textCol, 'left', 4, 13);
         ctx.restore();
 
-        plottedBubbles.push({ x, y, r, trade: t, group: c.group, code: c.code, col: c.col, textCol: c.textCol });
+        plottedBubbles.push({ x, y, r, trade: t, spotEq: pr, futPr, group: c.group, code: c.code, col: c.col, textCol: c.textCol });
       });
     }
     ctx.restore();
@@ -1802,10 +1826,10 @@
     const hit = [...plottedBubbles].reverse().find(b => Math.hypot(mouseX - b.x, mouseY - b.y) <= b.r + 5);
     if (hit) {
       const t = hit.trade; tt.style.display = 'block';
-      tt.style.left = Math.min(window.innerWidth - 220, e.clientX + 14) + 'px';
-      tt.style.top = Math.min(window.innerHeight - 120, e.clientY + 14) + 'px';
+      tt.style.left = Math.min(window.innerWidth - 240, e.clientX + 14) + 'px';
+      tt.style.top = Math.min(window.innerHeight - 130, e.clientY + 14) + 'px';
       const tsMs = new Date(t.timestamp).getTime(), tsTxt = isNaN(tsMs) ? (t.timestamp || '') : formatBDDateTime(tsMs);
-      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol || 'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium) || 0)}</b> · Lots: <b>${t.size || '-'}</b><br>Strike: <b>$${parseFloat(t.strike || 0).toFixed(0)}</b> · Ref: <b>$${parseFloat(t.underlying_price || 0).toFixed(2)}</b><br>${tsTxt}`;
+      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol || 'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium) || 0)}</b> · Lots: <b>${t.size || '-'}</b><br>Strike: <b>$${parseFloat(t.strike || 0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b> (GC: $${hit.futPr.toFixed(2)})<br>${tsTxt}`;
       return;
     }
     const ch = plottedCandles.find(p => Math.abs(mouseX - p.cx) <= p.halfW);
@@ -1841,7 +1865,7 @@
       `📊 XAU/USD ${currentTF.toUpperCase()} — ${side === 'UPDATE' ? 'MARKET UPDATE' : side + ' SIGNAL'}`,
       `━━━━━━━━━━━━━━━━━━`,
       `• Spot Gold: ${spot} | CME: ${cme}`,
-      `• Gamma Flip: $${dynamicFlip.toFixed(2)} | Regime: ${gex}`,
+      `• Gamma Flip (Spot): $${futuresToSpot(dynamicFlip).toFixed(2)} | Regime: ${gex}`,
       `• Walls (${activeContract}): ${walls}`,
       `• D-VWAP: ${vwap}`,
       `• OTL Flow: ${flow} (${flowSub})`,
