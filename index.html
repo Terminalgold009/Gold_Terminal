@@ -1349,7 +1349,6 @@
 
   function splashRadius(prem) { return Math.max(4.5, Math.min(24, Math.sqrt(Math.max(prem, 0) / 1000000) * 24)); }
 
-  // ===== FIXED: VOLUME PROFILE SUPPORTS "visible" (default) AND "day" =====
   function computeMT4VolumeProfile(allCandles, visibleCandles, rowCount, scope) {
     let candles;
     let tagLabel = 'VIS';
@@ -1488,47 +1487,93 @@
     const rightLabels = [], zoneBanners = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    if (OPTS.otlZone && rawTrades.length > 0) {
-      const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5, minPrem = Number(document.getElementById('minPrem').value) || 0, ff = document.getElementById('flowFilter').value, bins = {};
-      rawTrades.forEach(t => {
-        const prem = Number(t.premium) || 0, pr = parseFloat(t.underlying_price);
-        if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
-        const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
-        const key = Math.floor(pr / binSize) * binSize;
-        if (!bins[key]) bins[key] = { price: key, buy: 0, sell: 0, hedge: 0, total: 0, delta: 0, endX: PAD_L };
-        if (grp === 'BUY') bins[key].buy += prem; else if (grp === 'SELL') bins[key].sell += prem; else bins[key].hedge += prem;
-        bins[key].total += prem; bins[key].delta = bins[key].buy - bins[key].sell;
-      });
+    // ===== FIXED: LEFT VOLUME + DELTA PROFILE (OTL + VISIBLE CANDLES FALLBACK) =====
+    if (OPTS.otlZone) {
+      const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
+      const minPrem = Number(document.getElementById('minPrem').value) || 0;
+      const ff = document.getElementById('flowFilter').value;
+      const bins = {};
+
+      if (rawTrades.length > 0) {
+        rawTrades.forEach(t => {
+          const prem = Number(t.premium) || 0, pr = parseFloat(t.underlying_price);
+          if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
+          const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
+          const key = Math.floor(pr / binSize) * binSize;
+          if (!bins[key]) bins[key] = { price: key, buy: 0, sell: 0, hedge: 0, total: 0, delta: 0, endX: PAD_L, isOtl: true };
+          if (grp === 'BUY') bins[key].buy += prem; else if (grp === 'SELL') bins[key].sell += prem; else bins[key].hedge += prem;
+          bins[key].total += prem; bins[key].delta = bins[key].buy - bins[key].sell;
+        });
+      }
+
+      if (candles.length > 0) {
+        const refMax = Math.max(...Object.values(bins).map(b => b.total), 0);
+        const cBins = {};
+        let cMaxVol = 0.0001;
+        candles.forEach(c => {
+          const key = Math.floor(c.close / binSize) * binSize;
+          if (!cBins[key]) cBins[key] = { buy: 0, sell: 0, total: 0 };
+          const bV = Math.max(0, c.buyVol || 0), sV = Math.max(0, c.sellVol || (c.vol - bV));
+          cBins[key].buy += bV; cBins[key].sell += sV; cBins[key].total += (bV + sV);
+          if (cBins[key].total > cMaxVol) cMaxVol = cBins[key].total;
+        });
+        const scale = refMax > 0 ? (refMax * 0.65) / cMaxVol : 1;
+        Object.entries(cBins).forEach(([k, v]) => {
+          const key = Number(k);
+          if (!bins[key]) {
+            bins[key] = {
+              price: key,
+              buy: v.buy * scale,
+              sell: v.sell * scale,
+              hedge: 0,
+              total: v.total * scale,
+              delta: (v.buy - v.sell) * scale,
+              rawVol: v.total,
+              rawDelta: v.buy - v.sell,
+              endX: PAD_L,
+              isOtl: false
+            };
+          }
+        });
+      }
+
       const binList = Object.values(bins), maxTotal = Math.max(...binList.map(b => b.total), 1), maxBarW = Math.min(115, plotW * 0.13);
       binList.forEach(b => {
         const yTop = toY(b.price + binSize) + 1, yBot = toY(b.price) - 1, h = Math.max(3, yBot - yTop);
         let xCur = PAD_L;
         const wB = (b.buy / maxTotal) * maxBarW, wS = (b.sell / maxTotal) * maxBarW, wH = (b.hedge / maxTotal) * maxBarW;
-        if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.28)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
-        if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.28)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
+        if (wB > 0.5) { ctx.fillStyle = b.isOtl ? 'rgba(34,197,94,0.28)' : 'rgba(34,197,94,0.22)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
+        if (wS > 0.5) { ctx.fillStyle = b.isOtl ? 'rgba(239,68,68,0.28)' : 'rgba(239,68,68,0.22)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
         if (wH > 0.5) { ctx.fillStyle = 'rgba(59,130,246,0.24)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
         b.endX = xCur;
-        if (h >= 10 && b.total >= maxTotal * 0.20) {
-          const yMidTxt = (yTop + yBot) / 2 + 3, totTxt = fmtP(b.total).replace('$', ''), delTxt = `(${b.delta >= 0 ? '+' : ''}${fmtP(b.delta).replace('$', '')})`;
+        if (h >= 10 && b.total >= maxTotal * 0.15) {
+          const yMidTxt = (yTop + yBot) / 2 + 3;
+          const totTxt = b.isOtl ? fmtP(b.total).replace('$', '') : `V:${b.rawVol.toFixed(1)}`;
+          const delTxt = b.isOtl
+            ? `(${b.delta >= 0 ? '+' : ''}${fmtP(b.delta).replace('$', '')})`
+            : `(Δ${b.rawDelta >= 0 ? '+' : ''}${b.rawDelta.toFixed(1)})`;
           ctx.font = 'bold 9px Consolas, monospace'; ctx.fillStyle = '#e2e8f0'; ctx.fillText(totTxt, xCur + 4, yMidTxt);
           const totW = ctx.measureText(totTxt + ' ').width;
           ctx.fillStyle = b.delta >= 0 ? '#4ade80' : '#f87171'; ctx.fillText(delTxt, xCur + 4 + totW, yMidTxt);
           b.endX = xCur + 4 + totW + ctx.measureText(delTxt).width;
         }
       });
+
       const bestBuy = binList.filter(b => b.delta > 0).sort((a, b) => b.delta - a.delta)[0];
       const bestSell = binList.filter(b => b.delta < 0).sort((a, b) => a.delta - b.delta)[0];
       if (bestBuy) {
         const yTop = toY(bestBuy.price + binSize), yBot = toY(bestBuy.price), midY = (yTop + yBot) / 2;
         ctx.fillStyle = 'rgba(34,197,94,0.08)'; ctx.fillRect(PAD_L, yTop, plotW, Math.max(4, yBot - yTop));
         ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(74,222,128,0.75)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(PAD_L, midY); ctx.lineTo(W - PAD_R, midY); ctx.stroke(); ctx.restore();
-        zoneBanners.push({ text: `★ BUY ZONE $${(bestBuy.price + binSize / 2).toFixed(1)} (${fmtP(bestBuy.delta)})`, x: Math.min(W - PAD_R - 230, Math.max(PAD_L + 150, bestBuy.endX + 10)), y: midY, bg: 'rgba(6,28,16,0.94)', border: '#22c55e', col: '#4ade80' });
+        const bLbl = bestBuy.isOtl ? fmtP(bestBuy.delta) : `Δ+${bestBuy.rawDelta.toFixed(1)}`;
+        zoneBanners.push({ text: `★ BUY ZONE $${(bestBuy.price + binSize / 2).toFixed(1)} (${bLbl})`, x: Math.min(W - PAD_R - 230, Math.max(PAD_L + 150, bestBuy.endX + 10)), y: midY, bg: 'rgba(6,28,16,0.94)', border: '#22c55e', col: '#4ade80' });
       }
       if (bestSell) {
         const yTop = toY(bestSell.price + binSize), yBot = toY(bestSell.price), midY = (yTop + yBot) / 2;
         ctx.fillStyle = 'rgba(239,68,68,0.08)'; ctx.fillRect(PAD_L, yTop, plotW, Math.max(4, yBot - yTop));
         ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(248,113,113,0.75)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(PAD_L, midY); ctx.lineTo(W - PAD_R, midY); ctx.stroke(); ctx.restore();
-        zoneBanners.push({ text: `★ SELL ZONE $${(bestSell.price + binSize / 2).toFixed(1)} (${fmtP(bestSell.delta)})`, x: Math.min(W - PAD_R - 230, Math.max(PAD_L + 150, bestSell.endX + 10)), y: midY, bg: 'rgba(32,8,10,0.94)', border: '#ef4444', col: '#f87171' });
+        const sLbl = bestSell.isOtl ? fmtP(bestSell.delta) : `Δ${bestSell.rawDelta.toFixed(1)}`;
+        zoneBanners.push({ text: `★ SELL ZONE $${(bestSell.price + binSize / 2).toFixed(1)} (${sLbl})`, x: Math.min(W - PAD_R - 230, Math.max(PAD_L + 150, bestSell.endX + 10)), y: midY, bg: 'rgba(32,8,10,0.94)', border: '#ef4444', col: '#f87171' });
       }
     }
 
