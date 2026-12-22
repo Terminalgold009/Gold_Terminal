@@ -99,6 +99,11 @@
   .plan-sell { background: rgba(220,38,38,0.10); border: 1px solid #dc2626; color: #fecaca; }
   .plan-tag { font-weight: 900; font-size: 11px; letter-spacing: 0.5px; }
 
+  .plan-actions {
+    display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap;
+    margin: -4px 0 8px;
+  }
+
   .quant-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
   @media (max-width: 1200px) { .quant-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 720px) { .quant-row { grid-template-columns: 1fr; } }
@@ -295,15 +300,22 @@
       <span class="gate-detail" id="gateDetail">Syncing D-VWAP, NTM (±$45) flow, GEX &amp; 15m/30m momentum...</span>
     </div>
 
+    <!-- LOCKED BUY / SELL ENTRY PLAN -->
     <div class="plan-row mono">
       <div class="plan-card plan-buy" id="planBuyCard">
-        <span class="plan-tag">▲ BUY ZONE (SUPPORT)</span>
-        <span id="planBuyText">Loading Put Wall &amp; Entry...</span>
+        <span class="plan-tag">▲ BUY ZONE (LOCKED)</span>
+        <span id="planBuyText">Calculating setup...</span>
       </div>
       <div class="plan-card plan-sell" id="planSellCard">
-        <span class="plan-tag">▼ SELL ZONE (RESISTANCE)</span>
-        <span id="planSellText">Loading Call Wall &amp; Entry...</span>
+        <span class="plan-tag">▼ SELL ZONE (LOCKED)</span>
+        <span id="planSellText">Calculating setup...</span>
       </div>
+    </div>
+    <div class="plan-actions mono">
+      <button class="btn active-green" id="autoTgBtn" onclick="toggleAutoTG()">Auto-TG: ON</button>
+      <button class="btn" onclick="lockTradePlan(true)">↻ Re-Lock Entry</button>
+      <button class="btn btn-buy" style="padding:4px 10px;font-size:10px;flex:none;" onclick="sendLockedPlanToTG('BUY', false)">Send BUY to TG</button>
+      <button class="btn btn-sell" style="padding:4px 10px;font-size:10px;flex:none;" onclick="sendLockedPlanToTG('SELL', false)">Send SELL to TG</button>
     </div>
 
     <div class="quant-row mono">
@@ -538,6 +550,12 @@
   let liveFlowPulse = true;
   const candleFlowPulse = new Map();
 
+  // 🔒 LOCKED ENTRY PLAN & AUTO TELEGRAM STATE
+  let lockedPlan = { buy: null, sell: null, cw: null, pw: null, basis: null };
+  let autoTGEnabled = true;
+  let lastAutoSentKey = '';
+  let lastAutoSentTs = 0;
+
   let drawPending = false, kpiTimer = null, pendingKpiPrice = null;
   let tapeRows = [], lastTapeRender = 0, lastLadderRender = 0, latestDVWAP = null;
   let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, depthInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
@@ -560,14 +578,103 @@
     return p;
   }
 
-  function updateTradePlanStrip() {
-    const pwSpot = futuresToSpot(putWallPrice);
-    const cwSpot = futuresToSpot(callWallPrice);
-    const vwap = latestDVWAP || liveSpot || ((pwSpot + cwSpot) / 2);
+  function toggleAutoTG() {
+    autoTGEnabled = !autoTGEnabled;
+    const btn = document.getElementById('autoTgBtn');
+    btn.textContent = `Auto-TG: ${autoTGEnabled ? 'ON' : 'OFF'}`;
+    btn.classList.toggle('active-green', autoTGEnabled);
+  }
+
+  // Entry প্রাইস লকড থাকবে: প্রতি সেকেন্ডে আর নড়বে না
+  function lockTradePlan(force = false) {
+    if (!liveSpot || !putWallPrice || !callWallPrice) return;
+    const currentBasis = (cmePrice !== null && liveSpot !== null) ? (cmePrice - liveSpot) : (lockedPlan.basis || 0);
+    const wallChanged = lockedPlan.cw !== callWallPrice || lockedPlan.pw !== putWallPrice;
+
+    if (!force && lockedPlan.buy && lockedPlan.sell && !wallChanged) {
+      checkAutoTelegramTrigger();
+      return;
+    }
+
+    lockedPlan.cw = callWallPrice;
+    lockedPlan.pw = putWallPrice;
+    lockedPlan.basis = currentBasis;
+
+    const pwSpot = Math.round((putWallPrice - currentBasis) * 2) / 2;
+    const cwSpot = Math.round((callWallPrice - currentBasis) * 2) / 2;
+    const vwap = Math.round(((latestDVWAP || liveSpot || ((pwSpot + cwSpot) / 2))) * 2) / 2;
+
+    lockedPlan.buy = {
+      entryLow: pwSpot,
+      entryHigh: pwSpot + 3.0,
+      sl: pwSpot - 4.0,
+      tp1: vwap,
+      tp2: cwSpot
+    };
+    lockedPlan.sell = {
+      entryLow: cwSpot - 3.0,
+      entryHigh: cwSpot,
+      sl: cwSpot + 4.0,
+      tp1: vwap,
+      tp2: pwSpot
+    };
+
+    renderLockedPlanUI();
+    checkAutoTelegramTrigger();
+  }
+
+  function renderLockedPlanUI() {
+    if (!lockedPlan.buy || !lockedPlan.sell) return;
+    const b = lockedPlan.buy, s = lockedPlan.sell;
     document.getElementById('planBuyText').innerHTML =
-      `Entry: <b>$${pwSpot.toFixed(1)}–$${(pwSpot+3).toFixed(1)}</b> (Wait ▲ B) · SL: <b>$${(pwSpot-4).toFixed(1)}</b> · TP1: <b>$${vwap.toFixed(1)}</b> · TP2: <b>$${cwSpot.toFixed(1)}</b>`;
+      `Entry: <b>$${b.entryLow.toFixed(1)}–$${b.entryHigh.toFixed(1)}</b> · SL: <b>$${b.sl.toFixed(1)}</b> · TP1: <b>$${b.tp1.toFixed(1)}</b> · TP2: <b>$${b.tp2.toFixed(1)}</b>`;
     document.getElementById('planSellText').innerHTML =
-      `Entry: <b>$${(cwSpot-3).toFixed(1)}–$${cwSpot.toFixed(1)}</b> (Wait ▼ S) · SL: <b>$${(cwSpot+4).toFixed(1)}</b> · TP1: <b>$${vwap.toFixed(1)}</b> · TP2: <b>$${pwSpot.toFixed(1)}</b>`;
+      `Entry: <b>$${s.entryLow.toFixed(1)}–$${s.entryHigh.toFixed(1)}</b> · SL: <b>$${s.sl.toFixed(1)}</b> · TP1: <b>$${s.tp1.toFixed(1)}</b> · TP2: <b>$${s.tp2.toFixed(1)}</b>`;
+  }
+
+  function updateTradePlanStrip() {
+    lockTradePlan(false);
+  }
+
+  // লাইভ প্রাইস লকড BUY বা SELL জোনে ঢুকলে অটোমেটিক @GoldFXZbot-এ মেসেজ + চার্ট পাঠাবে
+  function checkAutoTelegramTrigger() {
+    if (!autoTGEnabled || !liveSpot || !lockedPlan.buy || !lockedPlan.sell) return;
+    const now = Date.now();
+    // Anti-spam: ১০ মিনিটের মধ্যে একই সিগন্যাল বারবার যাবে না
+    if (now - lastAutoSentTs < 10 * 60 * 1000) return;
+
+    const b = lockedPlan.buy, s = lockedPlan.sell;
+    if (liveSpot >= b.entryLow && liveSpot <= b.entryHigh) {
+      const key = `BUY_${b.entryLow.toFixed(1)}`;
+      if (key !== lastAutoSentKey) {
+        lastAutoSentKey = key;
+        lastAutoSentTs = now;
+        sendLockedPlanToTG('BUY', true);
+      }
+    } else if (liveSpot >= s.entryLow && liveSpot <= s.entryHigh) {
+      const key = `SELL_${s.entryHigh.toFixed(1)}`;
+      if (key !== lastAutoSentKey) {
+        lastAutoSentKey = key;
+        lastAutoSentTs = now;
+        sendLockedPlanToTG('SELL', true);
+      }
+    }
+  }
+
+  async function sendLockedPlanToTG(side, isAuto = false) {
+    if (!lockedPlan.buy || !lockedPlan.sell) lockTradePlan(true);
+    const p = side === 'BUY' ? lockedPlan.buy : lockedPlan.sell;
+    if (!p) return;
+
+    document.getElementById('entry').value = `${p.entryLow.toFixed(1)} - ${p.entryHigh.toFixed(1)}`;
+    document.getElementById('sl').value = p.sl.toFixed(1);
+    document.getElementById('tp1').value = p.tp1.toFixed(1);
+    document.getElementById('tp2').value = p.tp2.toFixed(1);
+    document.getElementById('note').value = isAuto
+      ? `Auto-Triggered inside locked ${side} zone (${activeContract})`
+      : `Locked ${side} setup (${activeContract})`;
+
+    await sendSig(side);
   }
 
   function togglePulse() {
@@ -716,6 +823,7 @@
     const spotObj = KEY_LEVELS.find(k => k.isSpot);
     if (spotObj) spotObj.price = syncedPrice;
     updateBasis();
+    checkAutoTelegramTrigger();
     const now = Date.now();
     if (forceLadder || now - lastLadderRender > 220) { lastLadderRender = now; renderLadder(); updateTradePlanStrip(); }
   }
@@ -1093,25 +1201,6 @@
 
   function splashRadius(prem) { return Math.max(8.5, Math.min(26, Math.sqrt(Math.max(prem, 0) / 1000000) * 26)); }
 
-  function computeMT4VolumeProfile(allCandles, visibleCandles, rowCount, scope) {
-    const candles = (scope === 'visible' && visibleCandles && visibleCandles.length >= 3) ? visibleCandles : (allCandles.filter(c => c.time >= getBDDayStartMs()).length >= 5 ? allCandles.filter(c => c.time >= getBDDayStartMs()) : allCandles.slice(-60));
-    if (!candles.length) return null;
-    const lo = Math.min(...candles.map(c=>c.low)), hi = Math.max(...candles.map(c=>c.high)), step = Math.max(0.5, hi-lo) / rowCount;
-    const rows = Array.from({ length: rowCount }, (_, i) => ({ idx: i, pMid: lo + (i + 0.5) * step, vol: 0 }));
-    candles.forEach(c => {
-      const iS = Math.max(0, Math.min(rowCount-1, Math.floor((c.low-lo)/step))), iE = Math.max(iS, Math.min(rowCount-1, Math.floor((c.high-lo)/step)));
-      for (let i = iS; i <= iE; i++) rows[i].vol += Math.max(0, c.vol||0) / (iE-iS+1);
-    });
-    const totalVol = rows.reduce((s, r) => s + r.vol, 0);
-    let pocIdx = 0, maxVol = 0.0001;
-    rows.forEach((r, i) => { if (r.vol > maxVol) { maxVol = r.vol; pocIdx = i; } });
-    let vaSum = rows[pocIdx].vol, lowIdx = pocIdx, highIdx = pocIdx;
-    while (vaSum < totalVol * 0.70 && (lowIdx > 0 || highIdx < rowCount - 1)) {
-      if ((highIdx<rowCount-1?rows[highIdx+1].vol:-1) >= (lowIdx>0?rows[lowIdx-1].vol:-1)) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
-    }
-    return { rows, step, maxVol, pocIdx, valIdx: lowIdx, vahIdx: highIdx };
-  }
-
   function ensureBaseCache(eo) {
     const prevLen = rawCandles.length - 1, key = `${currentTF}|${closedVersion}|${prevLen}|${rawCandles[0]?.time||0}|${rawCandles[prevLen]?.time||0}`;
     if (baseCache && baseCache.key === key && Math.abs(baseCache.eo - eo) < 0.05) return baseCache;
@@ -1198,7 +1287,7 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // ✅ FIXED: SESSION VOLUME PROFILES STAY LOCKED AT THEIR TRUE START POSITION (NEVER CLAMPED TO PAD_L)
+    // ✅ SESSION VOLUME PROFILES LOCKED AT THEIR TRUE START POSITION
     if (OPTS.profile && totalLen > 0) {
       const vpType = document.getElementById('vpType').value;
       const vpRowNum = parseInt(document.getElementById('vpRows').value, 10) || 70;
@@ -1265,15 +1354,14 @@
       }
     }
 
-    // CLEAR BUY / SELL ENTRY ZONE BANDS ON CHART
-    const pwSpot = futuresToSpot(putWallPrice), cwSpot = futuresToSpot(callWallPrice);
-    if (pwSpot >= minP && pwSpot <= maxP) {
-      ctx.fillStyle = 'rgba(34,197,94,0.08)';
-      ctx.fillRect(PAD_L, toY(pwSpot + 3), plotW, Math.max(6, toY(pwSpot - 1) - toY(pwSpot + 3)));
+    // CLEAR LOCKED BUY / SELL ENTRY ZONE BANDS ON CHART
+    if (lockedPlan.buy && lockedPlan.buy.entryHigh >= minP && lockedPlan.buy.entryLow <= maxP) {
+      ctx.fillStyle = 'rgba(34,197,94,0.09)';
+      ctx.fillRect(PAD_L, toY(lockedPlan.buy.entryHigh), plotW, Math.max(6, toY(lockedPlan.buy.entryLow) - toY(lockedPlan.buy.entryHigh)));
     }
-    if (cwSpot >= minP && cwSpot <= maxP) {
-      ctx.fillStyle = 'rgba(239,68,68,0.08)';
-      ctx.fillRect(PAD_L, toY(cwSpot + 1), plotW, Math.max(6, toY(cwSpot - 3) - toY(cwSpot + 1)));
+    if (lockedPlan.sell && lockedPlan.sell.entryHigh >= minP && lockedPlan.sell.entryLow <= maxP) {
+      ctx.fillStyle = 'rgba(239,68,68,0.09)';
+      ctx.fillRect(PAD_L, toY(lockedPlan.sell.entryHigh), plotW, Math.max(6, toY(lockedPlan.sell.entryLow) - toY(lockedPlan.sell.entryHigh)));
     }
 
     if (OPTS.liq && (depthBids.length || depthAsks.length)) {
