@@ -1,5 +1,6 @@
 import os
 import re
+import csv
 import json
 import html
 import math
@@ -20,6 +21,11 @@ WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 OTL_COOKIE = os.getenv("OTL_COOKIE", "")
 OTL_EMAIL = os.getenv("OTL_EMAIL", "")
 OTL_PASSWORD = os.getenv("OTL_PASSWORD", "")
+
+# Optional CSV feed for Vanna/Charm/Term Structure/Model Probabilities
+QUANT_CSV_PATH = os.getenv("QUANT_CSV_PATH", "data file.csv")
+REQUIRE_QUANT_PROB_FILTER = os.getenv("REQUIRE_QUANT_PROB_FILTER", "false").lower() == "true"
+MIN_QUANT_PROB_PCT = float(os.getenv("MIN_QUANT_PROB_PCT", "38.0"))
 
 OTL_MIN_PREMIUM = os.getenv("OTL_MIN_PREMIUM", "90000")
 WHALE_ENABLED = os.getenv("WHALE_ALERT_ENABLED", "true").lower() == "true"
@@ -137,6 +143,82 @@ def _gap_is_valid(spot_price, cme_price) -> bool:
         return False
     return abs(cme_price - spot_price) <= MAX_CME_GAP_ABS
 
+# ================= QUANT EXTRA CSV READER (VANNA / CHARM / TS / PROB) =================
+_quant_csv_cache = {"mtime": 0.0, "data": None}
+_quant_csv_lock = threading.Lock()
+
+def read_quant_extra_csv(csv_path: str = QUANT_CSV_PATH):
+    """Reads the latest row of data file.csv for Vanna, Charm, Term Structure, Probabilities & Surge."""
+    if not csv_path or not os.path.exists(csv_path):
+        return {"ok": False, "error": f"CSV not found: {csv_path}"}
+    try:
+        mtime = os.path.getmtime(csv_path)
+        with _quant_csv_lock:
+            if _quant_csv_cache["data"] is not None and _quant_csv_cache["mtime"] == mtime:
+                return _quant_csv_cache["data"]
+
+        last_row = None
+        with open(csv_path, "r", encoding="utf-8-sig", errors="replace") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                if row:
+                    last_row = row
+
+        if not last_row:
+            return {"ok": False, "error": "CSV file is empty"}
+
+        def gf(key, default=None):
+            return _safe_float(last_row.get(key), default)
+
+        def gs(key, default="--"):
+            v = last_row.get(key)
+            s = str(v).strip() if v is not None else ""
+            return s if s else default
+
+        prob_bull_raw = gf("prob_bullish")
+        prob_bear_raw = gf("prob_bearish")
+        prob_range_raw = gf("prob_range")
+
+        # Handle both 0-1 decimals and 0-100 percentages
+        def to_pct(v):
+            if v is None:
+                return None
+            return round(v * 100.0, 1) if 0.0 <= v <= 1.0 else round(v, 1)
+
+        payload = {
+            "ok": True,
+            "source": os.path.basename(csv_path),
+            "timestamp": gs("timestamp", gs("datetime", datetime.now(BD_TZ).strftime("%H:%M:%S BDT"))),
+            "vanna_magnet": gf("vanna_magnet_strike"),
+            "vanna_flip": gf("vanna_flip"),
+            "vanna_exp_m": gf("vanna_exposure_m"),
+            "vanna_bias": gs("vanna_bias"),
+            "charm_pin": gf("charm_pin_strike"),
+            "charm_exp_m": gf("charm_exposure_m"),
+            "ts_state": gs("ts_state"),
+            "ts_ratio": gf("ts_ratio"),
+            "iv_skew": gf("iv_skew"),
+            "vrp_state": gs("vrp_state"),
+            "prob_bull": to_pct(prob_bull_raw),
+            "prob_bear": to_pct(prob_bear_raw),
+            "prob_range": to_pct(prob_range_raw),
+            "regime_transition": gs("regime_transition"),
+            "urgency_score": gf("insider_urgency_score"),
+            "surge_dir": gs("surge_dir"),
+            "oi_matrix": gs("oi_matrix_regime"),
+            "gamma_flip": gf("gamma_flip"),
+            "dealer_regime": gs("dealer_regime"),
+            "implied_bid_wall": gf("implied_bid_wall"),
+            "implied_ask_wall": gf("implied_ask_wall"),
+            "o_vwap": gf("o_vwap"),
+        }
+        with _quant_csv_lock:
+            _quant_csv_cache["mtime"] = mtime
+            _quant_csv_cache["data"] = payload
+        return payload
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
 # ================= THREAD-SAFE OTL SESSION =================
 otl_session = requests.Session()
 otl_login_lock = threading.Lock()
@@ -244,6 +326,10 @@ def send_telegram_message(text: str):
 _gold_cache = {"price": None, "source": "", "ts": 0.0, "error": ""}
 _gold_cache_lock = threading.Lock()
 GOLD_CACHE_TTL = 2.0
+
+@app.get("/api/quant-extra")
+def get_quant_extra():
+    return read_quant_extra_csv(QUANT_CSV_PATH)
 
 @app.get("/api/gold-price")
 def get_gold_price():
@@ -397,6 +483,7 @@ auto_state = {
     "gate_reason": "Starting engine...",
     "flow_metrics": {},
     "market_ctx": {},
+    "quant_extra": {},
     "dynamic_zones": [],
     "splash_zones": [],
     "zone_debug": {},
@@ -556,7 +643,6 @@ def calc_flow_metrics(trades: list, spot_price: float, cme_price):
                 else:
                     ntm_bear += prem
 
-        # Match chart splash zones: bin underlying_price (same as index.html)
         u_raw = _safe_float(t.get("underlying_price"))
         spot_u = _normalize_otl_price(u_raw, u_raw, spot_price, cme_price) if (u_raw and u_raw > 0) else None
         if spot_u is None and strike and strike > 0 and gap_valid:
@@ -795,7 +881,6 @@ def fetch_structural_zones(spot_price: float, cme_price):
         "profile_error": "",
     }
 
-    # 1. Dynamic snapshot levels (including gex_data zero-crossing Gamma Flip!)
     snap_res = _fetch_otl("snapshots?hours=1&limit=1", timeout=10)
     if snap_res.get("ok"):
         raw = snap_res.get("data")
@@ -805,7 +890,6 @@ def fetch_structural_zones(spot_price: float, cme_price):
         atm = _safe_float(s.get("atm_price"))
         seen = set()
 
-        # Compute Gamma Flip from gex_data (matches index.html)
         if isinstance(s.get("gex_data"), dict) and atm and atm > 0:
             entries = []
             for k, v in s["gex_data"].items():
@@ -855,7 +939,6 @@ def fetch_structural_zones(spot_price: float, cme_price):
     else:
         debug["snapshot_error"] = str(snap_res.get("error") or "snapshot fetch failed")
 
-    # 2. Active contract profile walls (parallel arrays strikes/call/put — matches index.html!)
     contract = ""
     c_res = _fetch_otl("active-contracts", timeout=10)
     if c_res.get("ok"):
@@ -1256,7 +1339,7 @@ def _set_gate(status: str, reason: str):
         auto_state["gate_status"] = status
         auto_state["gate_reason"] = reason
 
-def evaluate_and_open_signal(price: float, flow_metrics: dict, market_ctx: dict, struct_zones: list, splash_zones: list, enabled: bool):
+def evaluate_and_open_signal(price: float, flow_metrics: dict, market_ctx: dict, struct_zones: list, splash_zones: list, enabled: bool, quant_extra: dict = None):
     now = time.time()
     with state_lock:
         if auto_state.get("active_trade") is not None:
@@ -1284,6 +1367,13 @@ def evaluate_and_open_signal(price: float, flow_metrics: dict, market_ctx: dict,
         return
 
     side = "BUY" if bias == "BULL" else "SELL"
+
+    # Optional CSV Quant Probability Filter (disabled by default so current engine runs unchanged)
+    if REQUIRE_QUANT_PROB_FILTER and quant_extra and quant_extra.get("ok"):
+        p_val = quant_extra.get("prob_bull") if side == "BUY" else quant_extra.get("prob_bear")
+        if p_val is not None and p_val < MIN_QUANT_PROB_PCT:
+            _set_gate("BLOCKED_QUANT_PROB", f"CSV {side} prob {p_val}% < {MIN_QUANT_PROB_PCT}%")
+            return
 
     if side == "BUY":
         for sz in splash_zones:
@@ -1356,6 +1446,15 @@ def evaluate_and_open_signal(price: float, flow_metrics: dict, market_ctx: dict,
     vwap_txt = f"D-VWAP ${vwap_val:.2f}" if vwap_val is not None else "EMA20/50"
     conf_line = f"{_esc(z['name'])} (${z['price']:.2f}) + {ratio_str} {bias} Flow + {vwap_txt}"
 
+    quant_line = ""
+    if quant_extra and quant_extra.get("ok"):
+        vf = quant_extra.get("vanna_flip")
+        ts_st = quant_extra.get("ts_state", "--")
+        pb = quant_extra.get("prob_bull")
+        pr = quant_extra.get("prob_bear")
+        vf_txt = f"${vf:.1f}" if vf is not None else "--"
+        quant_line = f"🧠 <b>Quant:</b> {ts_st} | Vanna Flip {vf_txt} | Bear {pr}% / Bull {pb}%\n"
+
     emoji = "🟢" if side == "BUY" else "🔴"
 
     if AUTO_ENTRY_MODE == "PULLBACK":
@@ -1387,6 +1486,7 @@ def evaluate_and_open_signal(price: float, flow_metrics: dict, market_ctx: dict,
             f"🎯 <b>TP2 (mid):</b> ${tp2:.2f} (+${TP2_POINTS:.2f} | {rr2:.2f}:1)\n"
             f"🧩 <b>Confluence:</b> {conf_line}\n"
             f"📊 <b>OTL {FLOW_WINDOW_MINUTES}m Flow:</b> Bull ${r_bull:.2f}M vs Bear ${r_bear:.2f}M ({ratio_str})\n"
+            f"{quant_line}"
             f"⚡ <b>Live Spot:</b> ${price:.2f} | OCO • BE @ +${BE_TRIGGER:.2f} • Exp {PENDING_EXPIRY_SECONDS // 60}m\n"
             f"━━━━━━━━━━━━━━\n<i>Auto Engine (@GoldFXZbot)</i>"
         )
@@ -1429,6 +1529,7 @@ def evaluate_and_open_signal(price: float, flow_metrics: dict, market_ctx: dict,
         f"━━━━━━━━━━━━━━\n"
         f"🧩 <b>Confluence:</b> {conf_line}\n"
         f"📊 <b>OTL {FLOW_WINDOW_MINUTES}m Flow:</b> Bull ${r_bull:.2f}M vs Bear ${r_bear:.2f}M ({ratio_str})\n"
+        f"{quant_line}"
         f"💵 <b>Entry:</b> ${entry:.2f}\n"
         f"🛑 <b>SL:</b> ${sl:.2f}\n"
         f"🎯 <b>TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
@@ -1462,12 +1563,14 @@ def auto_signal_loop():
     last_otl_fetch = 0.0
     last_cme_fetch = 0.0
     last_zones_fetch = 0.0
+    last_csv_fetch = 0.0
 
     cached_cme = None
     cached_flow = {"bias": "NEUTRAL", "reason": "Waiting for OTL data"}
     cached_splash_zones = []
     cached_struct_zones = []
     cached_market_ctx = {"ok": False, "reason": "Waiting for 5m trend data"}
+    cached_quant_extra = {"ok": False}
 
     while True:
         try:
@@ -1495,7 +1598,13 @@ def auto_signal_loop():
 
                 now = time.time()
 
-                # Single Yahoo GC=F 5m fetch (with Binance PAXG 5m fallback) every 60s (retries in 15s on error)
+                # Refresh optional CSV Quant Extra every 10s
+                if now - last_csv_fetch >= 10:
+                    last_csv_fetch = now
+                    cached_quant_extra = read_quant_extra_csv(QUANT_CSV_PATH)
+                    with state_lock:
+                        auto_state["quant_extra"] = cached_quant_extra
+
                 if now - last_cme_fetch >= 60:
                     cached_market_ctx = fetch_market_context(price)
                     if cached_market_ctx.get("ok"):
@@ -1513,7 +1622,6 @@ def auto_signal_loop():
                             auto_state["market_ctx"] = cached_market_ctx
                             auto_state["market_error"] = str(cached_market_ctx.get("reason") or "5m market feed error")
 
-                # Refresh OTL Flow + Splash Zones + Whale Alerts every 25s (retries in 10s on error)
                 if now - last_otl_fetch >= 25:
                     otl_res = get_otl_bubbles()
                     if otl_res.get("ok"):
@@ -1531,7 +1639,6 @@ def auto_signal_loop():
                         with state_lock:
                             auto_state["otl_error"] = str(otl_res.get("error") or "OTL fetch error")
 
-                # Refresh Dynamic OTL Structural Zones every 60s (retries in 20s if empty)
                 if now - last_zones_fetch >= 60:
                     cached_struct_zones, z_debug = fetch_structural_zones(price, cached_cme)
                     err_parts = [x for x in (z_debug.get("snapshot_error"), z_debug.get("profile_error")) if x]
@@ -1544,7 +1651,6 @@ def auto_signal_loop():
                         auto_state["zone_debug"] = z_debug
                         auto_state["zones_error"] = " | ".join(err_parts)
 
-                # Always manage open trades/pending setups (even if new entries paused)
                 with state_lock:
                     has_active = auto_state.get("active_trade") is not None
                     has_pending = auto_state.get("pending_setup") is not None
@@ -1561,6 +1667,7 @@ def auto_signal_loop():
                         cached_struct_zones,
                         cached_splash_zones,
                         enabled,
+                        cached_quant_extra,
                     )
             else:
                 with state_lock:
@@ -1612,6 +1719,7 @@ def get_auto_gate():
                 "zone_tolerance": ZONE_TOLERANCE,
                 "splash_zone_min_net": SPLASH_ZONE_MIN_NET,
                 "require_trend_filter": REQUIRE_TREND_FILTER,
+                "require_quant_prob_filter": REQUIRE_QUANT_PROB_FILTER,
             },
             "price": auto_state.get("last_price"),
             "price_source": auto_state.get("last_price_source"),
@@ -1620,6 +1728,7 @@ def get_auto_gate():
             "gate_reason": auto_state.get("gate_reason"),
             "flow": auto_state.get("flow_metrics"),
             "market": auto_state.get("market_ctx"),
+            "quant_extra": auto_state.get("quant_extra"),
             "splash_zones": auto_state.get("splash_zones", [])[:8],
             "dynamic_zones": auto_state.get("dynamic_zones", []),
             "zone_debug": auto_state.get("zone_debug", {}),
