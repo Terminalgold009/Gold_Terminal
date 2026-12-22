@@ -1768,7 +1768,6 @@
         const gIdx = Math.round((ts - firstT) / barMs);
         const x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
         const y = toY(pr), r = splashRadius(prem), c = classify(t);
-        // Exact price-level guide line to Y axis
         ctx.save();
         ctx.strokeStyle = c.ring; ctx.globalAlpha = 0.28; ctx.lineWidth = 0.8; ctx.setLineDash([2, 3]);
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(W - PAD_R, y); ctx.stroke();
@@ -1937,8 +1936,17 @@
     st.textContent = '📸 Capturing chart & sending to @GoldFXZbot...';
     let chartImage = null;
     try {
-      chartImage = document.getElementById('chartCanvas').toDataURL('image/png');
-    } catch (e) {}
+      const canvas = document.getElementById('chartCanvas');
+      chartImage = canvas.toDataURL('image/png');
+    } catch (e) {
+      st.textContent = '❌ Chart capture error: ' + e.message;
+      return;
+    }
+
+    if (!chartImage || !chartImage.startsWith('data:image/png')) {
+      st.textContent = '❌ Chart image empty!';
+      return;
+    }
 
     const detailsText = buildTelegramCaption(side);
     try {
@@ -1957,11 +1965,11 @@
           timeframe: currentTF,
           contract: activeContract
         })
-      }, 15000);
+      }, 20000);
       const d = await r.json();
       st.textContent = d.ok ? '✅ Chart ছবি ও সব ডিটেইলস @GoldFXZbot-এ পাঠানো হয়েছে!' : '❌ ' + (d.error || d.description);
     } catch (e) {
-      st.textContent = '❌ Network error';
+      st.textContent = '❌ Network error: ' + e.message;
     }
   }
 
