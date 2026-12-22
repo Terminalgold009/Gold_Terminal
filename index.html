@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+html_content = r'''<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -1594,7 +1594,7 @@
       }
     }
 
-    // ===== VOLUME PROFILE: SESSIONS (ASIA / LDN / NY) OR VISIBLE / BD-DAY =====
+    // ===== VOLUME PROFILE: SESSIONS (ASIA / LDN / NY) WITH 70% VALUE AREA, VAH/VAL & ANCHOR =====
     if (OPTS.profile && totalLen > 0) {
       const vpType = document.getElementById('vpType').value, vpPlace = document.getElementById('vpPlace').value;
       const vpRowNum = parseInt(document.getElementById('vpRows').value, 10) || 70;
@@ -1603,10 +1603,11 @@
       if (vpScope === 'sessions') {
         const allC = pack.baseList.concat(latest);
         const sessDefs = [
-          { key: 'ASIA', label: 'ASIA', color: '#38bdf8', va: '#0ea5e9', poc: '#f43f5e', check: h => h >= 6 && h < 14 },
-          { key: 'LDN',  label: 'LDN',  color: '#facc15', va: '#eab308', poc: '#ff5722', check: h => h >= 14 && h < 19 },
-          { key: 'NY',   label: 'NY',   color: '#4ade80', va: '#22c55e', poc: '#facc15', check: h => h >= 19 || h < 6 }
+          { key: 'ASIA', label: 'ASIA', anchor: '#38bdf8', va: '#00d8e6', out: '#475569', poc: '#ff2e2e', check: h => h >= 6 && h < 14 },
+          { key: 'LDN',  label: 'LDN',  anchor: '#facc15', va: '#0ea5e9', out: '#4b5563', poc: '#facc15', check: h => h >= 14 && h < 19 },
+          { key: 'NY',   label: 'NY',   anchor: '#4ade80', va: '#22d3ee', out: '#334155', poc: '#ff5722', check: h => h >= 19 || h < 6 }
         ];
+
         const groups = {};
         allC.forEach((c, idx) => {
           const d = new Date(c.time + BD_OFFSET_MS);
@@ -1627,53 +1628,110 @@
           if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 3) return;
           const lo = Math.min(...g.candles.map(c => c.low));
           const hi = Math.max(...g.candles.map(c => c.high));
-          const rowsCount = Math.min(40, vpRowNum);
-          const step = Math.max(0.5, hi - lo) / rowsCount;
-          const rows = Array.from({ length: rowsCount }, (_, i) => ({ idx: i, pLow: lo + i * step, pHigh: lo + (i + 1) * step, pMid: lo + (i + 0.5) * step, vol: 0 }));
+          const rowsCount = Math.min(60, Math.max(28, vpRowNum));
+          const step = Math.max(0.4, hi - lo) / rowsCount;
+
+          const rows = Array.from({ length: rowsCount }, (_, i) => ({
+            idx: i, pLow: lo + i * step, pHigh: lo + (i + 1) * step, pMid: lo + (i + 0.5) * step,
+            vol: 0, buyVol: 0, sellVol: 0
+          }));
+
           g.candles.forEach(c => {
             const iS = Math.max(0, Math.min(rowsCount - 1, Math.floor((Math.max(lo, c.low) - lo) / step)));
             const iE = Math.max(iS, Math.min(rowsCount - 1, Math.floor((Math.min(hi, c.high) - lo) / step)));
             const span = iE - iS + 1;
-            const v = Math.max(0, c.vol || 0) / span;
-            for (let i = iS; i <= iE; i++) rows[i].vol += v;
+            const cVol = Math.max(0, c.vol || 0);
+            const cBuy = Math.min(cVol, Math.max(0, c.buyVol || 0));
+            const cSell = Math.max(0, cVol - cBuy);
+            for (let i = iS; i <= iE; i++) {
+              rows[i].vol += cVol / span;
+              rows[i].buyVol += cBuy / span;
+              rows[i].sellVol += cSell / span;
+            }
           });
+
+          const totalVol = rows.reduce((s, r) => s + r.vol, 0);
           let pocIdx = 0, maxVol = 0.0001;
           rows.forEach((r, i) => { if (r.vol > maxVol) { maxVol = r.vol; pocIdx = i; } });
 
+          // 70% Value Area হিসাব (VAH / VAL)
+          const targetVA = totalVol * 0.70;
+          let vaSum = rows[pocIdx].vol, lowIdx = pocIdx, highIdx = pocIdx;
+          while (vaSum < targetVA && (lowIdx > 0 || highIdx < rowsCount - 1)) {
+            const nL = lowIdx > 0 ? rows[lowIdx - 1].vol : -1;
+            const nH = highIdx < rowsCount - 1 ? rows[highIdx + 1].vol : -1;
+            if (nH >= nL) { highIdx++; vaSum += rows[highIdx].vol; }
+            else { lowIdx--; vaSum += rows[lowIdx].vol; }
+          }
+
           const xStart = Math.max(PAD_L, toXGlobal(g.startIdx));
           const xEnd = Math.min(W - PAD_R, toXGlobal(g.endIdx));
-          const sessW = Math.max(20, xEnd - xStart);
-          const maxBarW = Math.min(95, sessW * 0.45);
+          const sessW = Math.max(24, xEnd - xStart);
+          const maxBarW = Math.min(180, sessW * 0.58);
 
           ctx.save();
-          ctx.fillStyle = g.def.color;
-          ctx.globalAlpha = 0.035;
-          ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
-          ctx.globalAlpha = 0.80;
-          ctx.font = 'bold 9.5px Consolas, monospace';
-          ctx.fillText(g.def.label, xStart + 4, PAD_T + 12);
+          // সেশন শুরুর লম্বা Anchor লাইন
+          ctx.strokeStyle = g.def.anchor;
+          ctx.globalAlpha = 0.45;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(xStart, PAD_T);
+          ctx.lineTo(xStart, PAD_T + mainH);
+          ctx.stroke();
 
-          ctx.globalAlpha = 0.55;
+          // সেশনের হালকা ব্যাকগ্রাউন্ড ও নাম
+          ctx.fillStyle = g.def.anchor;
+          ctx.globalAlpha = 0.03;
+          ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
+          ctx.globalAlpha = 0.90;
+          ctx.font = 'bold 9.5px Consolas, monospace';
+          ctx.fillText(g.def.label, xStart + 5, PAD_T + 12);
+
+          // Split Histogram (Buy/Sell বা Value Area)
           rows.forEach(r => {
             const yC = toY(r.pMid);
             if (yC < PAD_T || yC > PAD_T + mainH) return;
-            const w = (r.vol / maxVol) * maxBarW;
-            const bH = Math.max(1.5, Math.min(4, (step / Math.max(maxP - minP, 0.01)) * mainH * 0.7));
-            ctx.fillStyle = r.idx === pocIdx ? g.def.poc : g.def.va;
-            ctx.fillRect(xStart, yC - bH / 2, w, bH);
+            const bH = Math.max(1.6, Math.min(4.2, (step / Math.max(maxP - minP, 0.01)) * mainH * 0.78));
+            const wTotal = (r.vol / maxVol) * maxBarW;
+            if (wTotal < 1) return;
+
+            const inVA = r.idx >= lowIdx && r.idx <= highIdx;
+            if (vpType === 'askbid') {
+              const wB = (r.buyVol / maxVol) * maxBarW;
+              const wS = (r.sellVol / maxVol) * maxBarW;
+              ctx.globalAlpha = inVA ? 0.78 : 0.35;
+              ctx.fillStyle = '#00e5ff';
+              ctx.fillRect(xStart, yC - bH / 2, wB, bH);
+              ctx.fillStyle = '#ff3b30';
+              ctx.fillRect(xStart + wB, yC - bH / 2, wS, bH);
+            } else {
+              ctx.globalAlpha = r.idx === pocIdx ? 0.95 : (inVA ? 0.72 : 0.38);
+              ctx.fillStyle = r.idx === pocIdx ? g.def.poc : (inVA ? g.def.va : g.def.out);
+              ctx.fillRect(xStart, yC - bH / 2, wTotal, bH);
+            }
           });
 
+          // VAH ও VAL ড্যাশড লাইন
+          const yVAH = toY(rows[highIdx].pHigh);
+          const yVAL = toY(rows[lowIdx].pLow);
+          ctx.globalAlpha = 0.70;
+          ctx.strokeStyle = '#60a5fa';
+          ctx.lineWidth = 1.0;
+          ctx.setLineDash([4, 4]);
+          [yVAH, yVAL].forEach(yy => {
+            if (yy >= PAD_T && yy <= PAD_T + mainH) {
+              ctx.beginPath(); ctx.moveTo(xStart, yy); ctx.lineTo(xEnd, yy); ctx.stroke();
+            }
+          });
+
+          // POC সলিড লাইন ও লেবেল
           const yPOC = toY(rows[pocIdx].pMid);
           if (yPOC >= PAD_T && yPOC <= PAD_T + mainH) {
-            ctx.globalAlpha = 0.90;
-            ctx.strokeStyle = g.def.poc;
-            ctx.lineWidth = 1.2;
-            ctx.setLineDash([4, 3]);
-            ctx.beginPath();
-            ctx.moveTo(xStart, yPOC);
-            ctx.lineTo(xEnd, yPOC);
-            ctx.stroke();
             ctx.setLineDash([]);
+            ctx.globalAlpha = 0.95;
+            ctx.strokeStyle = g.def.poc;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(xStart, yPOC); ctx.lineTo(xEnd, yPOC); ctx.stroke();
             ctx.fillStyle = g.def.poc;
             ctx.font = 'bold 8.5px Consolas, monospace';
             ctx.fillText(`${g.def.label} POC ${rows[pocIdx].pMid.toFixed(1)}`, xStart + 4, yPOC - 3);
@@ -1977,3 +2035,10 @@
 </script>
 </body>
 </html>
+'''
+
+with open("index.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
+
+print("index.html saved successfully! Size:", len(html_content), "bytes")
+
