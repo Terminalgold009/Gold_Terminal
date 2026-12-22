@@ -422,6 +422,7 @@
           <span><span class="leg-dot" style="background:#4ade80"></span><span style="color:#4ade80">NY (19-06)</span></span>
           <span><span class="leg-dot" style="background:#00e5ff"></span><span style="color:#22d3ee">VA (70%)</span></span>
           <span><span class="leg-dot" style="background:#ff1e1e"></span><span style="color:#ff4d4d">POC</span></span>
+          <span><span class="leg-dot" style="background:#ff9900"></span><span style="color:#ff9900">HEDGE</span></span>
           <span><span class="leg-dot" style="background:#00ff66"></span><span style="color:#00ff66">▲ BUYER</span></span>
           <span><span class="leg-dot" style="background:#ff2a2a"></span><span style="color:#ff5252">▼ SELLER</span></span>
           <span style="color:#e2e8f0">--- D-VWAP</span>
@@ -559,7 +560,6 @@
     return [];
   }
 
-  // ===== EXTRA QUANT STATE (VANNA / CHARM) =====
   let vannaFlipPrice = null;
   let vannaMagnetPrice = 3700.0;
   let charmPinPrice = 3500.0;
@@ -611,7 +611,6 @@
   let isLoadingKlines = false;
   let lastAggTradeTs = 0;
 
-  // LIVE CANDLE BUYER/SELLER PULSE TRACKER
   let liveFlowPulse = true;
   const candleFlowPulse = new Map();
 
@@ -789,13 +788,14 @@
     }).join('');
   }
 
+  // HEDGE = Orange (#ff9900), BUY = Green (#22c55e), SELL = Red (#ef4444)
   function classify(t) {
     const isCall = (t.instrument_class || '').toUpperCase() === 'C';
     const isLong = (t.side || '').toUpperCase() === 'LONG';
-    if (isLong && isCall) return { group: 'BUY', code: 'LC', ring: '#a3ff12', core: '#3b82f6', col: '#a3ff12', textCol: '#a3ff12', dir: 1 };
-    if (isLong && !isCall) return { group: 'SELL', code: 'LP', ring: '#ff3b00', core: '#ffd54f', col: '#ff5722', textCol: '#ff7043', dir: -1 };
-    if (!isLong && !isCall) return { group: 'HEDGE', code: 'SP', ring: '#e2e8f0', core: '#22c55e', col: '#cbd5e1', textCol: '#4ade80', dir: 1 };
-    return { group: 'HEDGE', code: 'SC', ring: '#e2e8f0', core: '#f97316', col: '#cbd5e1', textCol: '#fb923c', dir: -1 };
+    if (isLong && isCall) return { group: 'BUY', code: 'LC', ring: '#22c55e', core: '#16a34a', col: '#22c55e', textCol: '#4ade80', dir: 1 };
+    if (isLong && !isCall) return { group: 'SELL', code: 'LP', ring: '#ef4444', core: '#dc2626', col: '#ef4444', textCol: '#f87171', dir: -1 };
+    if (!isLong && !isCall) return { group: 'HEDGE', code: 'SP', ring: '#ff9900', core: '#ea580c', col: '#ff9900', textCol: '#ffb84d', dir: 1 };
+    return { group: 'HEDGE', code: 'SC', ring: '#ff9900', core: '#f97316', col: '#ff9900', textCol: '#ffb84d', dir: -1 };
   }
 
   function fmtP(v) {
@@ -804,6 +804,13 @@
     if (abs >= 1e6) return (v < 0 ? '-$' : '$') + (abs / 1e6).toFixed(2) + 'M';
     if (abs >= 1e3) return (v < 0 ? '-$' : '$') + Math.round(abs / 1e3) + 'k';
     return (v < 0 ? '-$' : '$') + Math.round(abs);
+  }
+
+  function fmtCompactK(v) {
+    const abs = Math.abs(v);
+    if (abs >= 1e6) return (abs / 1e6).toFixed(1) + 'M';
+    if (abs >= 1e3) return Math.round(abs / 1e3) + 'K';
+    return Math.round(abs) + '';
   }
 
   function fmtSignedP(v) { return (v >= 0 ? '+' : '') + fmtP(v); }
@@ -1151,7 +1158,6 @@
             markCandlesDirty();
           }
 
-          // Update live buyer/seller pulse on this candle
           const prevPulse = candleFlowPulse.get(barTime) || { side: null, burst: 0, until: 0, lastUsd: 0 };
           const sideNow = isSell ? 'SELL' : 'BUY';
           candleFlowPulse.set(barTime, {
@@ -1342,17 +1348,16 @@
     return items;
   }
 
-  function splashRadius(prem) { return Math.max(4.5, Math.min(24, Math.sqrt(Math.max(prem, 0) / 1000000) * 24)); }
+  function splashRadius(prem) { return Math.max(8.5, Math.min(26, Math.sqrt(Math.max(prem, 0) / 1000000) * 26)); }
 
   function computeMT4VolumeProfile(allCandles, visibleCandles, rowCount, scope) {
-    let candles, tagLabel = 'VIS';
+    let candles;
     if (scope === 'visible' && visibleCandles && visibleCandles.length >= 3) {
-      candles = visibleCandles; tagLabel = 'VIS';
+      candles = visibleCandles;
     } else {
       const bdDayStart = getBDDayStartMs(Date.now());
       const sessionCandles = allCandles.filter(c => c.time >= bdDayStart);
       candles = sessionCandles.length >= 5 ? sessionCandles : allCandles.slice(-60);
-      tagLabel = sessionCandles.length >= 5 ? 'BD-D' : '60B';
     }
     if (!candles.length) return null;
     const lo = Math.min(...candles.map(c => c.low)), hi = Math.max(...candles.map(c => c.high)), step = Math.max(0.5, hi - lo) / rowCount;
@@ -1373,7 +1378,7 @@
       const nL = lowIdx > 0 ? rows[lowIdx - 1].vol : -1, nH = highIdx < rowCount - 1 ? rows[highIdx + 1].vol : -1;
       if (nH >= nL) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
     }
-    return { rows, step, maxVol: Math.max(maxVol, 0.0001), maxAbsDelta, pocIdx, pocPrice: rows[pocIdx].pMid, pocVol: rows[pocIdx].vol, valIdx: lowIdx, vahIdx: highIdx, valPrice: rows[lowIdx].pLow, vahPrice: rows[highIdx].pHigh, tagLabel, lo, hi, lastBarVol: allCandles[allCandles.length - 1].vol || 0 };
+    return { rows, step, maxVol: Math.max(maxVol, 0.0001), maxAbsDelta, pocIdx, pocPrice: rows[pocIdx].pMid, valIdx: lowIdx, vahIdx: highIdx };
   }
 
   function ensureBaseCache(eo) {
@@ -1477,10 +1482,10 @@
     }
     ctx.restore();
 
-    const rightLabels = [], zoneBanners = [];
+    const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // ===== LEFT VOLUME + DELTA PROFILE =====
+    // LEFT VOLUME + DELTA PROFILE
     if (OPTS.otlZone) {
       const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
@@ -1492,25 +1497,9 @@
           if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
           const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
           const key = Math.floor(pr / binSize) * binSize;
-          if (!bins[key]) bins[key] = { price: key, buy: 0, sell: 0, hedge: 0, total: 0, delta: 0, endX: PAD_L, isOtl: true };
+          if (!bins[key]) bins[key] = { price: key, buy: 0, sell: 0, hedge: 0, total: 0 };
           if (grp === 'BUY') bins[key].buy += prem; else if (grp === 'SELL') bins[key].sell += prem; else bins[key].hedge += prem;
-          bins[key].total += prem; bins[key].delta = bins[key].buy - bins[key].sell;
-        });
-      }
-      if (candles.length > 0) {
-        const refMax = Math.max(...Object.values(bins).map(b => b.total), 0);
-        const cBins = {}; let cMaxVol = 0.0001;
-        candles.forEach(c => {
-          const key = Math.floor(c.close / binSize) * binSize;
-          if (!cBins[key]) cBins[key] = { buy: 0, sell: 0, total: 0 };
-          const bV = Math.max(0, c.buyVol || 0), sV = Math.max(0, c.sellVol || (c.vol - bV));
-          cBins[key].buy += bV; cBins[key].sell += sV; cBins[key].total += (bV + sV);
-          if (cBins[key].total > cMaxVol) cMaxVol = cBins[key].total;
-        });
-        const scale = refMax > 0 ? (refMax * 0.65) / cMaxVol : 1;
-        Object.entries(cBins).forEach(([k, v]) => {
-          const key = Number(k);
-          if (!bins[key]) bins[key] = { price: key, buy: v.buy * scale, sell: v.sell * scale, hedge: 0, total: v.total * scale, delta: (v.buy - v.sell) * scale, rawVol: v.total, rawDelta: v.buy - v.sell, endX: PAD_L, isOtl: false };
+          bins[key].total += prem;
         });
       }
       const binList = Object.values(bins), maxTotal = Math.max(...binList.map(b => b.total), 1), maxBarW = Math.min(130, plotW * 0.13);
@@ -1520,12 +1509,11 @@
         const wB = (b.buy / maxTotal) * maxBarW, wS = (b.sell / maxTotal) * maxBarW, wH = (b.hedge / maxTotal) * maxBarW;
         if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.24)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
         if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.24)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
-        if (wH > 0.5) { ctx.fillStyle = 'rgba(59,130,246,0.24)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
-        b.endX = xCur;
+        if (wH > 0.5) { ctx.fillStyle = 'rgba(255,153,0,0.26)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
       });
     }
 
-    // ===== VOLUME PROFILE: SESSIONS =====
+    // VOLUME PROFILE
     if (OPTS.profile && totalLen > 0) {
       const vpType = document.getElementById('vpType').value, vpPlace = document.getElementById('vpPlace').value;
       const vpRowNum = parseInt(document.getElementById('vpRows').value, 10) || 70;
@@ -1649,7 +1637,7 @@
       ctx.stroke(); ctx.restore();
     }
 
-    // ===== CANDLESTICKS =====
+    // CANDLESTICKS
     let bodyW = Math.max(3, Math.min(11, Math.floor(stepX * 0.62)));
     if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
@@ -1661,7 +1649,7 @@
       plottedCandles.push({ cx, halfW: Math.max(3, stepX * 0.5), candle: c });
     });
 
-    // ===== LIVE BUYER / SELLER PULSE ON EACH CANDLE =====
+    // LIVE BUYER / SELLER PULSE ON EACH CANDLE
     if (liveFlowPulse) {
       const nowMs = Date.now();
       candles.forEach((c, i) => {
@@ -1683,33 +1671,15 @@
           ctx.lineWidth = activeFlash ? 1.8 : 1;
           ctx.strokeRect(xInt - halfBody - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(2, Math.abs(yC - yO)) + 2);
           ctx.fillStyle = '#00ff66';
-          ctx.beginPath();
-          ctx.moveTo(cx, yL + 3);
-          ctx.lineTo(cx - 3.5, yL + 9);
-          ctx.lineTo(cx + 3.5, yL + 9);
-          ctx.closePath();
-          ctx.fill();
-          if (activeFlash && p.burst >= 25000) {
-            ctx.font = 'bold 8px Consolas, monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText('B', cx, yL + 18);
-          }
+          ctx.beginPath(); ctx.moveTo(cx, yL + 3); ctx.lineTo(cx - 3.5, yL + 9); ctx.lineTo(cx + 3.5, yL + 9); ctx.closePath(); ctx.fill();
+          if (activeFlash && p.burst >= 25000) { ctx.font = 'bold 8px Consolas, monospace'; ctx.textAlign = 'center'; ctx.fillText('B', cx, yL + 18); }
         } else {
           ctx.strokeStyle = '#ff2a2a';
           ctx.lineWidth = activeFlash ? 1.8 : 1;
           ctx.strokeRect(xInt - halfBody - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(2, Math.abs(yC - yO)) + 2);
           ctx.fillStyle = '#ff2a2a';
-          ctx.beginPath();
-          ctx.moveTo(cx, yH - 3);
-          ctx.lineTo(cx - 3.5, yH - 9);
-          ctx.lineTo(cx + 3.5, yH - 9);
-          ctx.closePath();
-          ctx.fill();
-          if (activeFlash && p.burst >= 25000) {
-            ctx.font = 'bold 8px Consolas, monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText('S', cx, yH - 12);
-          }
+          ctx.beginPath(); ctx.moveTo(cx, yH - 3); ctx.lineTo(cx - 3.5, yH - 9); ctx.lineTo(cx + 3.5, yH - 9); ctx.closePath(); ctx.fill();
+          if (activeFlash && p.burst >= 25000) { ctx.font = 'bold 8px Consolas, monospace'; ctx.textAlign = 'center'; ctx.fillText('S', cx, yH - 12); }
         }
         ctx.restore();
       });
@@ -1724,20 +1694,46 @@
     const laidOut = layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16);
     laidOut.forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
+    // OTL BUBBLES + AMOUNT & BUY/SELL/HEDGE LABELS
     if (OPTS.otl && candles.length > 0) {
       const barMs = TF_MS[currentTF] || 60000, firstT = getCandleAt(pack, 0).time;
       const wStart = firstT + leftBarIdx * barMs, wEnd = firstT + (rightBarIdx + 1) * barMs;
       const ff = document.getElementById('flowFilter').value, minPrem = Number(document.getElementById('minPrem').value) || 0;
-      rawTrades.filter(t => {
+      const list = rawTrades.filter(t => {
         const ts = new Date(t.timestamp).getTime(), pr = parseFloat(t.underlying_price);
         return (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem && !isNaN(ts) && ts >= wStart && ts <= wEnd && !isNaN(pr) && pr >= minP && pr <= maxP;
-      }).sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach(t => {
+      }).sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0));
+
+      list.forEach(t => {
         const ts = new Date(t.timestamp).getTime(), pr = parseFloat(t.underlying_price), prem = Number(t.premium) || 0;
         const gIdx = Math.round((ts - firstT) / barMs);
         const x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
         const y = toY(pr), r = splashRadius(prem), c = classify(t);
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 400000 ? 0.90 : 0.74; ctx.fill();
-        ctx.globalAlpha = 1; ctx.lineWidth = 1.2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+
+        ctx.save();
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 400000 ? 0.92 : 0.80; ctx.fill();
+        ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+
+        // Inner label: e.g. 480K / HEDGE
+        const amtTxt = fmtCompactK(prem);
+        const sideTxt = c.group;
+        ctx.font = 'bold 8.5px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#05080f';
+        if (r >= 13) {
+          ctx.fillText(amtTxt, x, y - 1);
+          ctx.font = 'bold 7.5px Consolas, monospace';
+          ctx.fillText(sideTxt, x, y + 8);
+        } else {
+          ctx.fillText(amtTxt, x, y + 3);
+        }
+
+        // Crisp pill badge right beside bubble for instant readability
+        const tag = `${amtTxt} ${sideTxt}`;
+        drawPill(ctx, tag, x + r + 4, y, 'rgba(5,8,15,0.88)', c.ring, c.textCol, 'left', 4, 13);
+        ctx.restore();
+
         plottedBubbles.push({ x, y, r, trade: t, group: c.group, code: c.code, col: c.col, textCol: c.textCol });
       });
     }
