@@ -50,7 +50,6 @@
 
   .container { padding: 10px 14px 18px; max-width: 1920px; margin: 0 auto; }
 
-  /* EXPIRY CONTRACT TABS */
   .contract-bar {
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;
     background: #080d18; border: 1px solid #162032; border-radius: 7px; padding: 5px 8px;
@@ -64,9 +63,7 @@
   .ctab.active { border-color: #38bdf8; color: #38bdf8; background: rgba(56,189,248,0.14); }
   .ctab-meta { margin-left: auto; font-size: 9.5px; color: #94a3b8; }
 
-  .kpis {
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px;
-  }
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
   @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } }
   .kpi {
     background: #090f1c; border: 1px solid #162032; border-radius: 8px; padding: 8px 12px;
@@ -93,39 +90,37 @@
   .gate-badge { font-weight: 900; letter-spacing: 0.4px; }
   .gate-detail { font-size: 10px; color: #cbd5e1; }
 
-  /* QUANT ROW */
-  .quant-row {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;
+  /* AUTO BUY / SELL TRADE PLAN STRIP */
+  .plan-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;
   }
+  @media (max-width: 900px) { .plan-row { grid-template-columns: 1fr; } }
+  .plan-card {
+    padding: 8px 12px; border-radius: 7px; font-size: 10.5px; line-height: 1.5;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .plan-buy { background: rgba(22,163,74,0.10); border: 1px solid #16a34a; color: #bbf7d0; }
+  .plan-sell { background: rgba(220,38,38,0.10); border: 1px solid #dc2626; color: #fecaca; }
+  .plan-tag { font-weight: 900; font-size: 11px; letter-spacing: 0.5px; }
+
+  .quant-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
   @media (max-width: 1200px) { .quant-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 720px) { .quant-row { grid-template-columns: 1fr; } }
-  .qcard {
-    background: #090f1c; border: 1px solid #162032; border-radius: 8px; padding: 8px 11px;
-  }
+  .qcard { background: #090f1c; border: 1px solid #162032; border-radius: 8px; padding: 8px 11px; }
   .qcard-head {
     display: flex; justify-content: space-between; align-items: center;
     font-size: 9.5px; font-weight: 800; letter-spacing: 0.5px; color: #94a3b8;
     margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px solid #131c2e;
   }
-  .qpill {
-    padding: 1.5px 6px; border-radius: 4px; font-size: 9px; font-weight: 800;
-    background: #1e293b; color: #cbd5e1;
-  }
+  .qpill { padding: 1.5px 6px; border-radius: 4px; font-size: 9px; font-weight: 800; background: #1e293b; color: #cbd5e1; }
   .qpill.bull { background: rgba(34,197,94,0.18); color: #4ade80; border: 1px solid #16a34a; }
   .qpill.bear { background: rgba(239,68,68,0.18); color: #f87171; border: 1px solid #dc2626; }
   .qpill.warn { background: rgba(245,158,11,0.18); color: #fbbf24; border: 1px solid #d97706; }
-  .qline {
-    display: flex; justify-content: space-between; align-items: center; gap: 6px;
-    font-size: 10.5px; padding: 2px 0; color: #cbd5e1;
-  }
+  .qline { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 10.5px; padding: 2px 0; color: #cbd5e1; }
   .qline span:first-child { color: #64748b; }
 
-  /* FULL WIDTH CHART LAYOUT */
   .main-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
-
-  .panel {
-    background: #090f1c; border: 1px solid #162032; border-radius: 10px; padding: 10px 12px;
-  }
+  .panel { background: #090f1c; border: 1px solid #162032; border-radius: 10px; padding: 10px 12px; }
   .chart-toolbar {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
     padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #131c2e;
@@ -161,30 +156,19 @@
   canvas.dragging { cursor: grabbing; }
   canvas.ns-resize { cursor: ns-resize; }
 
-  /* BOTTOM PANEL: KEY LEVELS LADDER + ORDERFLOW SIDE BY SIDE */
-  .bottom-grid {
-    display: grid; grid-template-columns: 1.45fr 1fr; gap: 12px;
-  }
+  .bottom-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 12px; }
   @media (max-width: 1080px) { .bottom-grid { grid-template-columns: 1fr; } }
 
-  .side-head {
-    display: flex; justify-content: space-between; align-items: center;
-    padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid #131c2e;
-  }
+  .side-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid #131c2e; }
   .side-head h3 { font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; color: #cbd5e1; }
-  #ladderList {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px;
-  }
+  #ladderList { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
   .ladder-row {
     display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
     padding: 6px 9px; border-radius: 5px; font-size: 10.5px;
     background: #060a14; border: 1px solid #131c2e; border-left: 3px solid #334155;
   }
   .ladder-row .dist { font-size: 9.5px; min-width: 48px; text-align: right; color: #64748b; }
-  .ladder-row.spot {
-    border-color: #f59e0b; border-left-width: 4px; background: rgba(245,158,11,0.14);
-    color: #fde68a; font-weight: 800;
-  }
+  .ladder-row.spot { border-color: #f59e0b; border-left-width: 4px; background: rgba(245,158,11,0.14); color: #fde68a; font-weight: 800; }
   .ladder-row.flip { border-color: #f43f5e; border-left-width: 4px; background: rgba(244,63,94,0.10); font-weight: 700; }
   .ladder-row.poc { border-color: #38bdf8; border-left-width: 4px; background: rgba(56,189,248,0.08); font-weight: 700; }
   .ladder-row.wall-ask { border-left-color: #facc15; }
@@ -193,13 +177,10 @@
   .ladder-row.vanna { border-left-color: #22d3ee; background: rgba(34,211,238,0.07); }
   .ladder-row.charm { border-left-color: #fb923c; background: rgba(251,146,60,0.07); }
 
-  .of-box { margin-top: 0; border-top: none; padding-top: 0; }
   .of-title { font-size: 10px; font-weight: 800; color: #38bdf8; margin-bottom: 6px; letter-spacing: 0.5px; }
   .of-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 8px; }
   @media (max-width: 680px) { .of-grid { grid-template-columns: 1fr 1fr; } }
-  .of-mini {
-    background: #060a14; border: 1px solid #131c2e; border-radius: 5px; padding: 5px 7px;
-  }
+  .of-mini { background: #060a14; border: 1px solid #131c2e; border-radius: 5px; padding: 5px 7px; }
   .of-mini-lbl { font-size: 9px; color: #64748b; text-transform: uppercase; }
   .of-mini-val { font-size: 11px; font-weight: 700; margin-top: 2px; }
 
@@ -225,10 +206,7 @@
   }
   .drawer h4 { font-size: 11.5px; color: #fbbf24; display: flex; justify-content: space-between; margin-bottom: 8px; }
   .drawer label { display: block; font-size: 10px; color: #94a3b8; margin-top: 7px; margin-bottom: 2px; }
-  .drawer input {
-    width: 100%; background: #05080f; border: 1px solid #1e293b; color: #fff;
-    padding: 6px 8px; border-radius: 5px; font-size: 12px;
-  }
+  .drawer input { width: 100%; background: #05080f; border: 1px solid #1e293b; color: #fff; padding: 6px 8px; border-radius: 5px; font-size: 12px; }
   .btn-row { display: flex; gap: 8px; margin-top: 10px; }
   .btn-buy, .btn-sell { flex: 1; padding: 8px; border: none; border-radius: 6px; font-weight: 800; color: #fff; cursor: pointer; }
   .btn-buy { background: #16a34a; } .btn-sell { background: #dc2626; }
@@ -279,7 +257,6 @@
   </header>
 
   <div class="container">
-    <!-- EXPIRY CONTRACT TABS -->
     <div class="contract-bar mono" id="contractBar">
       <span class="contract-label">CONTRACTS:</span>
       <span style="font-size:10px;color:#64748b">Loading active contracts...</span>
@@ -317,13 +294,23 @@
       </div>
     </div>
 
-    <!-- QUANT GATE BANNER -->
     <div class="gate-bar conflict mono" id="gateBar">
       <span class="gate-badge" id="gateTitle">GATE: WAITING FOR DATA...</span>
       <span class="gate-detail" id="gateDetail">Syncing D-VWAP, NTM (±$45) flow, GEX &amp; 15m/30m momentum...</span>
     </div>
 
-    <!-- QUANT ANALYTICS ROW -->
+    <!-- EXACT BUY / SELL ENTRY PLAN -->
+    <div class="plan-row mono">
+      <div class="plan-card plan-buy" id="planBuyCard">
+        <span class="plan-tag">▲ BUY ZONE (SUPPORT)</span>
+        <span id="planBuyText">Loading Put Wall &amp; Entry...</span>
+      </div>
+      <div class="plan-card plan-sell" id="planSellCard">
+        <span class="plan-tag">▼ SELL ZONE (RESISTANCE)</span>
+        <span id="planSellText">Loading Call Wall &amp; Entry...</span>
+      </div>
+    </div>
+
     <div class="quant-row mono">
       <div class="qcard">
         <div class="qcard-head">
@@ -370,7 +357,6 @@
       </div>
     </div>
 
-    <!-- FULL WIDTH CHART + BOTTOM LADDER & ORDERFLOW -->
     <div class="main-grid">
       <div class="panel">
         <div class="chart-toolbar">
@@ -434,7 +420,6 @@
         </div>
       </div>
 
-      <!-- BOTTOM PANEL: KEY LEVELS LADDER + LIVE ORDERFLOW & TAPE -->
       <div class="panel bottom-grid">
         <div>
           <div class="side-head">
@@ -447,22 +432,10 @@
         <div class="of-box mono">
           <div class="of-title">LIVE ORDERFLOW &amp; WALLS</div>
           <div class="of-grid">
-            <div class="of-mini">
-              <div class="of-mini-lbl">Top Bid Wall (Lower)</div>
-              <div class="of-mini-val" style="color:#fdba74" id="statBidWall">--</div>
-            </div>
-            <div class="of-mini">
-              <div class="of-mini-lbl">Top Ask Wall (Upper)</div>
-              <div class="of-mini-val" style="color:#fde047" id="statAskWall">--</div>
-            </div>
-            <div class="of-mini">
-              <div class="of-mini-lbl">Buy Vol</div>
-              <div class="of-mini-val green" id="statBuyVol">0.00</div>
-            </div>
-            <div class="of-mini">
-              <div class="of-mini-lbl">Sell Vol</div>
-              <div class="of-mini-val red" id="statSellVol">0.00</div>
-            </div>
+            <div class="of-mini"><div class="of-mini-lbl">Top Bid Wall (Lower)</div><div class="of-mini-val" style="color:#fdba74" id="statBidWall">--</div></div>
+            <div class="of-mini"><div class="of-mini-lbl">Top Ask Wall (Upper)</div><div class="of-mini-val" style="color:#fde047" id="statAskWall">--</div></div>
+            <div class="of-mini"><div class="of-mini-lbl">Buy Vol</div><div class="of-mini-val green" id="statBuyVol">0.00</div></div>
+            <div class="of-mini"><div class="of-mini-lbl">Sell Vol</div><div class="of-mini-val red" id="statSellVol">0.00</div></div>
           </div>
           <div class="of-title" style="color:#fbbf24">LIVE TRADE TAPE ($500+ · BDT)</div>
           <div class="tape" id="whaleTape">
@@ -507,8 +480,7 @@
     const hh = String(d.getUTCHours()).padStart(2, '0');
     const mm = String(d.getUTCMinutes()).padStart(2, '0');
     if (!withSeconds) return `${hh}:${mm}`;
-    const ss = String(d.getUTCSeconds()).padStart(2, '0');
-    return `${hh}:${mm}:${ss}`;
+    return `${hh}:${mm}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
   }
 
   function formatMT4Time(tsMs, withSeconds = true) {
@@ -516,25 +488,15 @@
     const hh = String(d.getUTCHours()).padStart(2, '0');
     const mm = String(d.getUTCMinutes()).padStart(2, '0');
     if (!withSeconds) return `${hh}:${mm}`;
-    const ss = String(d.getUTCSeconds()).padStart(2, '0');
-    return `${hh}:${mm}:${ss}`;
+    return `${hh}:${mm}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
   }
 
   function formatBDDateTime(tsMs) {
     const d = new Date(tsMs + BD_OFFSET_MS);
-    const yyyy = d.getUTCFullYear();
-    const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const dd = String(d.getUTCDate()).padStart(2, '0');
-    const hh = String(d.getUTCHours()).padStart(2, '0');
-    const mm = String(d.getUTCMinutes()).padStart(2, '0');
-    const ss = String(d.getUTCSeconds()).padStart(2, '0');
-    return `${yyyy}-${mo}-${dd} ${hh}:${mm}:${ss} BDT`;
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}:${String(d.getUTCSeconds()).padStart(2,'0')} BDT`;
   }
 
-  function getBDDayKey(tsMs) {
-    return new Date(tsMs + BD_OFFSET_MS).toISOString().slice(0, 10);
-  }
-
+  function getBDDayKey(tsMs) { return new Date(tsMs + BD_OFFSET_MS).toISOString().slice(0, 10); }
   function getBDDayStartMs(refTsMs = Date.now()) {
     const d = new Date(refTsMs + BD_OFFSET_MS);
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - BD_OFFSET_MS;
@@ -543,28 +505,16 @@
   async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      return await fetch(url, { ...options, signal: ctrl.signal });
-    } finally {
-      clearTimeout(timer);
-    }
+    try { return await fetch(url, { ...options, signal: ctrl.signal }); } finally { clearTimeout(timer); }
   }
 
   function _extractListJS(obj, keys) {
     if (Array.isArray(obj)) return obj;
-    if (obj && typeof obj === 'object') {
-      for (const k of keys) {
-        if (Array.isArray(obj[k])) return obj[k];
-      }
-    }
+    if (obj && typeof obj === 'object') for (const k of keys) if (Array.isArray(obj[k])) return obj[k];
     return [];
   }
 
-  let vannaFlipPrice = null;
-  let vannaMagnetPrice = 3700.0;
-  let charmPinPrice = 3500.0;
-
-  let quantExtraInFlight = false;
+  let vannaFlipPrice = null, vannaMagnetPrice = 3700.0, charmPinPrice = 3500.0, quantExtraInFlight = false;
   async function loadQuantExtra() {
     if (quantExtraInFlight) return;
     quantExtraInFlight = true;
@@ -576,93 +526,54 @@
       if (q.vanna_magnet !== null && isFinite(Number(q.vanna_magnet))) vannaMagnetPrice = Number(q.vanna_magnet);
       if (q.charm_pin !== null && isFinite(Number(q.charm_pin))) charmPinPrice = Number(q.charm_pin);
       rebuildKeyLevels();
-    } catch (e) {
-    } finally {
-      quantExtraInFlight = false;
-    }
+    } catch (e) {} finally { quantExtraInFlight = false; }
   }
 
   let dynamicFlip = 3613.50;
   const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 86, GAP_H = 10;
 
-  let currentTF = '1m';
-  let activeContract = 'OG3Z6';
-  let activeContractsList = [];
-  let latestSnapshot = null;
-  let callWallPrice = 3650.0;
-  let putWallPrice = 3600.0;
-
-  let liveSpot = null;
-  let lastGoldXauRaw = null;
-  let latestRawPrice = null;
-  let cmePrice = null;
-  let rawCandles = [];
-  let priceOffset = 0;
-  let offsetInitialized = false;
-  let pendingOffsetJump = null;
+  let currentTF = '1m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
+  let callWallPrice = 3650.0, putWallPrice = 3600.0;
+  let liveSpot = null, lastGoldXauRaw = null, latestRawPrice = null, cmePrice = null, rawCandles = [];
+  let priceOffset = 0, offsetInitialized = false, pendingOffsetJump = null;
   let manualOffset = parseFloat(localStorage.getItem('gold_mt5_offset') || '0') || 0;
-  let rawTrades = [];
-  let depthBids = [], depthAsks = [];
-  let plottedBubbles = [];
-  let plottedCandles = [];
-  let klineWS = null;
-  let tradeWS = null;
-  let klineSeq = 0;
-  let isLoadingKlines = false;
-  let lastAggTradeTs = 0;
+  let rawTrades = [], depthBids = [], depthAsks = [], plottedBubbles = [], plottedCandles = [];
+  let klineWS = null, tradeWS = null, klineSeq = 0, isLoadingKlines = false, lastAggTradeTs = 0;
 
   let liveFlowPulse = true;
   const candleFlowPulse = new Map();
 
-  let drawPending = false;
-  let kpiTimer = null;
-  let pendingKpiPrice = null;
-  let tapeRows = [];
-  let lastTapeRender = 0;
-  let lastLadderRender = 0;
-  let latestDVWAP = null;
-
-  let offsetInFlight = false;
-  let otlInFlight = false;
-  let cmeInFlight = false;
-  let depthInFlight = false;
-  let snapInFlight = false;
-  let profInFlight = false;
-  let contractsInFlight = false;
-
-  let closedVersion = 1;
-  let baseCache = null;
-  let vpCache = null;
-  let vpCacheKey = '';
-  let vpBuiltAt = 0;
-
-  let viewCount = DEFAULT_VIEW_COUNT;
-  let viewOffset = -10;
-  let priceZoom = 1.0;
-  let pricePan = 0.0;
-  let lastBaseSpan = 20.0;
-
-  let isDragging = false;
-  let isScalingPrice = false;
-  let dragMoved = false;
-  let dragStartX = 0, dragStartY = 0;
-  let dragStartOffset = 0;
-  let dragStartPricePan = 0;
-  let dragStartPriceZoom = 1.0;
+  let drawPending = false, kpiTimer = null, pendingKpiPrice = null;
+  let tapeRows = [], lastTapeRender = 0, lastLadderRender = 0, latestDVWAP = null;
+  let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, depthInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
+  let closedVersion = 1, baseCache = null, vpCache = null, vpCacheKey = '', vpBuiltAt = 0;
+  let viewCount = DEFAULT_VIEW_COUNT, viewOffset = -10, priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
+  let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
 
   const OPTS = { otlZone: true, profile: true, vwap: true, ema: false, sma200: true, levels: true, liq: true, otl: true };
-
-  let KEY_LEVELS = [
-    { label: 'Vanna Magnet', short: 'V-MAG', price: 3700.00, cls: 'vanna', color: '#06b6d4', dash: [3, 3] },
-    { label: 'Call Wall', short: 'CW', price: 3650.00, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
-    { label: 'Gamma Flip', short: 'FLIP', price: 3613.50, cls: 'flip', color: '#f43f5e', dash: [] },
-    { label: 'Spot Gold', short: 'SPOT', price: 3600.00, cls: 'spot', color: '#facc15', dash: [3, 3], isSpot: true },
-    { label: 'Put Wall / Magnet', short: 'PW', price: 3600.00, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
-    { label: 'Charm Pin', short: 'C-PIN', price: 3500.00, cls: 'charm', color: '#fb923c', dash: [5, 3] }
-  ];
+  let KEY_LEVELS = [];
 
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
+  function effOffset() { return priceOffset + manualOffset; }
+
+  // Futures (GC) প্রাইসকে Live Spot (XAUUSD) প্রাইসে কনভার্ট করে
+  function futuresToSpot(futPrice) {
+    const p = Number(futPrice);
+    if (!isFinite(p) || p <= 0) return p;
+    if (cmePrice !== null && liveSpot !== null) return p - (cmePrice - liveSpot);
+    return p;
+  }
+
+  function updateTradePlanStrip() {
+    const pwSpot = futuresToSpot(putWallPrice);
+    const cwSpot = futuresToSpot(callWallPrice);
+    const vwap = latestDVWAP || liveSpot || ((pwSpot + cwSpot) / 2);
+    document.getElementById('planBuyText').innerHTML =
+      `Entry: <b>$${pwSpot.toFixed(1)}–$${(pwSpot+3).toFixed(1)}</b> (Wait ▲ B) · SL: <b>$${(pwSpot-4).toFixed(1)}</b> · TP1: <b>$${vwap.toFixed(1)}</b> · TP2: <b>$${cwSpot.toFixed(1)}</b>`;
+    document.getElementById('planSellText').innerHTML =
+      `Entry: <b>$${(cwSpot-3).toFixed(1)}–$${cwSpot.toFixed(1)}</b> (Wait ▼ S) · SL: <b>$${(cwSpot+4).toFixed(1)}</b> · TP1: <b>$${vwap.toFixed(1)}</b> · TP2: <b>$${pwSpot.toFixed(1)}</b>`;
+  }
 
   function togglePulse() {
     liveFlowPulse = !liveFlowPulse;
@@ -670,19 +581,6 @@
     btn.textContent = `Pulse: ${liveFlowPulse ? 'ON' : 'OFF'}`;
     btn.classList.toggle('active-green', liveFlowPulse);
     scheduleDraw();
-  }
-
-  function effOffset() { return priceOffset + manualOffset; }
-
-  // Futures (GC) প্রাইসকে Live Spot (XAUUSD) প্রাইসে কনভার্ট করে
-  function futuresToSpot(futPrice) {
-    const p = Number(futPrice);
-    if (!isFinite(p) || p <= 0) return p;
-    if (cmePrice !== null && liveSpot !== null) {
-      const basis = cmePrice - liveSpot;
-      return p - basis;
-    }
-    return p;
   }
 
   function rebuildKeyLevels() {
@@ -706,6 +604,7 @@
     }
     KEY_LEVELS = levels;
     renderLadder();
+    updateTradePlanStrip();
     scheduleDraw();
   }
 
@@ -713,20 +612,9 @@
     const val = parseFloat(document.getElementById('manualOffsetInput').value);
     manualOffset = isNaN(val) ? 0 : val;
     localStorage.setItem('gold_mt5_offset', String(manualOffset));
-    if (latestRawPrice !== null) {
-      liveSpot = latestRawPrice + effOffset();
-      updateKPIPriceDisplay(liveSpot, true);
-    } else if (rawCandles.length) {
-      latestRawPrice = rawCandles[rawCandles.length - 1].close;
-      liveSpot = latestRawPrice + effOffset();
-      updateKPIPriceDisplay(liveSpot, true);
-    }
-    markCandlesDirty();
-    updateOffsetBadge();
-    rebuildKeyLevels();
-    updateQuantAnalytics();
-    renderTape();
-    scheduleDraw();
+    if (latestRawPrice !== null) { liveSpot = latestRawPrice + effOffset(); updateKPIPriceDisplay(liveSpot, true); }
+    else if (rawCandles.length) { latestRawPrice = rawCandles[rawCandles.length - 1].close; liveSpot = latestRawPrice + effOffset(); updateKPIPriceDisplay(liveSpot, true); }
+    markCandlesDirty(); updateOffsetBadge(); rebuildKeyLevels(); updateQuantAnalytics(); renderTape(); scheduleDraw();
   }
 
   function updateOffsetBadge() {
@@ -747,30 +635,18 @@
       otl:     { id: 'otlToggleBtn', label: 'Splash', cls: 'active-green' }
     };
     Object.keys(map).forEach(k => {
-      const m = map[k];
-      const el = document.getElementById(m.id);
+      const m = map[k], el = document.getElementById(m.id);
       if (!el) return;
       el.textContent = `${m.label}: ${OPTS[k] ? 'ON' : 'OFF'}`;
       el.classList.toggle(m.cls, OPTS[k]);
     });
   }
 
-  function scheduleDraw() {
-    if (drawPending) return;
-    drawPending = true;
-    requestAnimationFrame(() => { drawPending = false; draw(); });
-  }
-
+  function scheduleDraw() { if (drawPending) return; drawPending = true; requestAnimationFrame(() => { drawPending = false; draw(); }); }
   function scheduleKpiUpdate(price) {
     pendingKpiPrice = price;
     if (kpiTimer !== null) return;
-    kpiTimer = setTimeout(() => {
-      kpiTimer = null;
-      if (pendingKpiPrice !== null) {
-        updateKPIPriceDisplay(pendingKpiPrice, false);
-        pendingKpiPrice = null;
-      }
-    }, 100);
+    kpiTimer = setTimeout(() => { kpiTimer = null; if (pendingKpiPrice !== null) { updateKPIPriceDisplay(pendingKpiPrice, false); pendingKpiPrice = null; } }, 100);
   }
 
   function setTF(tf) {
@@ -778,7 +654,6 @@
     document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf));
     loadKlines();
   }
-
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
   function resetToLive() { viewOffset = -10; viewCount = DEFAULT_VIEW_COUNT; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
   function toggleOpt(key) { OPTS[key] = !OPTS[key]; syncToggleUI(); scheduleDraw(); }
@@ -791,11 +666,8 @@
       let distHtml = '<span class="dist">—</span>';
       if (!k.isSpot && liveSpot) {
         const d = k.price - liveSpot;
-        const col = d >= 0 ? '#4ade80' : '#f87171';
-        distHtml = `<span class="dist" style="color:${col}">${d >= 0 ? '+' : ''}${d.toFixed(1)}</span>`;
-      } else if (k.isSpot) {
-        distHtml = `<span class="dist" style="color:#fbbf24">LIVE</span>`;
-      }
+        distHtml = `<span class="dist" style="color:${d >= 0 ? '#4ade80' : '#f87171'}">${d >= 0 ? '+' : ''}${d.toFixed(1)}</span>`;
+      } else if (k.isSpot) distHtml = `<span class="dist" style="color:#fbbf24">LIVE</span>`;
       const titleAttr = k.futPrice ? `title="GC Futures: $${k.futPrice.toFixed(2)}"` : '';
       return `<div class="ladder-row ${k.cls}" ${titleAttr}><span>${k.label}</span><span>$${k.price.toFixed(2)}</span>${distHtml}</div>`;
     }).join('');
@@ -818,20 +690,15 @@
     if (abs >= 1e3) return (v < 0 ? '-$' : '$') + Math.round(abs / 1e3) + 'k';
     return (v < 0 ? '-$' : '$') + Math.round(abs);
   }
-
   function fmtCompactK(v) {
     const abs = Math.abs(v);
     if (abs >= 1e6) return (abs / 1e6).toFixed(1) + 'M';
     if (abs >= 1e3) return Math.round(abs / 1e3) + 'K';
     return Math.round(abs) + '';
   }
-
   function fmtSignedP(v) { return (v >= 0 ? '+' : '') + fmtP(v); }
   function toggleBot() { const d = document.getElementById('botDrawer'); d.style.display = d.style.display === 'block' ? 'none' : 'block'; }
-  function tickClock() {
-    const now = Date.now();
-    document.getElementById('clock').textContent = `BD ${formatBDTime(now, true)} | MT4 ${formatMT4Time(now, true)}`;
-  }
+  function tickClock() { const now = Date.now(); document.getElementById('clock').textContent = `BD ${formatBDTime(now, true)} | MT4 ${formatMT4Time(now, true)}`; }
 
   function updateBasis() {
     if (cmePrice !== null && liveSpot !== null) {
@@ -851,10 +718,7 @@
     if (spotObj) spotObj.price = syncedPrice;
     updateBasis();
     const now = Date.now();
-    if (forceLadder || now - lastLadderRender > 220) {
-      lastLadderRender = now;
-      renderLadder();
-    }
+    if (forceLadder || now - lastLadderRender > 220) { lastLadderRender = now; renderLadder(); updateTradePlanStrip(); }
   }
 
   async function loadContracts() {
@@ -865,61 +729,29 @@
       const r = await fetchWithTimeout('/api/otl-contracts', {}, 8000);
       const res = await r.json();
       if (!res.ok) {
-        if (!activeContractsList.length) {
-          bar.innerHTML = `<span class="contract-label">CONTRACTS:</span><button class="ctab active" onclick="selectContract('${activeContract}')">${activeContract} (Fallback)</button><span class="ctab-meta" style="color:#f87171">${res.error || 'Unavailable'}</span>`;
-        }
+        if (!activeContractsList.length) bar.innerHTML = `<span class="contract-label">CONTRACTS:</span><button class="ctab active" onclick="selectContract('${activeContract}')">${activeContract} (Fallback)</button><span class="ctab-meta" style="color:#f87171">${res.error || 'Unavailable'}</span>`;
         return;
       }
       const rawList = _extractListJS(res.data, ['contracts', 'active_contracts', 'data', 'results', 'items']);
       const normalized = rawList.map(c => {
-        if (typeof c === 'string') {
-          const sym = c.replace(/[^a-zA-Z0-9_-]/g, '');
-          return sym ? { symbol: sym, dte: '--', type: 'OPT', trades: 0, total_premium: 0 } : null;
-        }
-        if (c && typeof c === 'object') {
-          const sym = String(c.symbol || c.contract || c.code || '').replace(/[^a-zA-Z0-9_-]/g, '');
-          if (!sym) return null;
-          return { symbol: sym, dte: c.dte ?? '--', type: c.type || 'OPT', trades: c.trades ?? 0, total_premium: Number(c.total_premium || 0) };
-        }
+        if (typeof c === 'string') { const sym = c.replace(/[^a-zA-Z0-9_-]/g, ''); return sym ? { symbol: sym, dte: '--', type: 'OPT', trades: 0, total_premium: 0 } : null; }
+        if (c && typeof c === 'object') { const sym = String(c.symbol || c.contract || c.code || '').replace(/[^a-zA-Z0-9_-]/g, ''); return sym ? { symbol: sym, dte: c.dte ?? '--', type: c.type || 'OPT', trades: c.trades ?? 0, total_premium: Number(c.total_premium || 0) } : null; }
         return null;
       }).filter(Boolean);
-
-      if (!normalized.length) {
-        if (!activeContractsList.length) {
-          bar.innerHTML = `<span class="contract-label">CONTRACTS:</span><button class="ctab active" onclick="selectContract('${activeContract}')">${activeContract} (Default)</button><span class="ctab-meta">No active list returned</span>`;
-        }
-        return;
-      }
+      if (!normalized.length) return;
       activeContractsList = normalized;
-      if (!activeContractsList.find(c => c.symbol === activeContract)) {
-        activeContract = activeContractsList[0].symbol;
-        document.getElementById('qWallContract').textContent = activeContract;
-      }
-      renderContractBar();
-      loadContractProfile(activeContract);
-    } catch (e) {
-      if (!activeContractsList.length) {
-        bar.innerHTML = `<span class="contract-label">CONTRACTS:</span><button class="ctab active" onclick="selectContract('${activeContract}')">${activeContract} (Fallback)</button><span class="ctab-meta" style="color:#f59e0b">Retrying...</span>`;
-      }
-    } finally { contractsInFlight = false; }
+      if (!activeContractsList.find(c => c.symbol === activeContract)) { activeContract = activeContractsList[0].symbol; document.getElementById('qWallContract').textContent = activeContract; }
+      renderContractBar(); loadContractProfile(activeContract);
+    } catch (e) {} finally { contractsInFlight = false; }
   }
 
   function renderContractBar() {
     const bar = document.getElementById('contractBar');
-    const btns = activeContractsList.map(c =>
-      `<button class="ctab ${c.symbol === activeContract ? 'active' : ''}" onclick="selectContract('${c.symbol}')" title="${c.type} · ${c.trades} trades · ${fmtP(c.total_premium)}">${c.symbol} (${c.dte}D)</button>`
-    ).join('');
+    const btns = activeContractsList.map(c => `<button class="ctab ${c.symbol === activeContract ? 'active' : ''}" onclick="selectContract('${c.symbol}')" title="${c.type} · ${c.trades} trades · ${fmtP(c.total_premium)}">${c.symbol} (${c.dte}D)</button>`).join('');
     const cur = activeContractsList.find(c => c.symbol === activeContract);
-    const meta = cur ? `<span class="ctab-meta">${String(cur.type).toUpperCase()} · ${cur.trades} trades · ${fmtP(cur.total_premium)}</span>` : '';
-    bar.innerHTML = `<span class="contract-label">CONTRACTS:</span>${btns}${meta}`;
+    bar.innerHTML = `<span class="contract-label">CONTRACTS:</span>${btns}${cur ? `<span class="ctab-meta">${String(cur.type).toUpperCase()} · ${cur.trades} trades · ${fmtP(cur.total_premium)}</span>` : ''}`;
   }
-
-  function selectContract(sym) {
-    activeContract = sym;
-    document.getElementById('qWallContract').textContent = sym;
-    renderContractBar();
-    loadContractProfile(sym);
-  }
+  function selectContract(sym) { activeContract = sym; document.getElementById('qWallContract').textContent = sym; renderContractBar(); loadContractProfile(sym); }
 
   async function loadContractProfile(sym) {
     if (profInFlight) return;
@@ -954,13 +786,7 @@
       const s = sList[0] || (res?.data && res.data.atm_price ? res.data : null);
       if (!res.ok || !s) return;
       latestSnapshot = s;
-      const sumValidMap = obj => {
-        if (!obj || typeof obj !== 'object') return 0;
-        return Object.entries(obj).reduce((acc, [k, v]) => {
-          const strike = Number(k);
-          return (isNaN(strike) || strike >= 8000) ? acc : acc + (Number(v) || 0);
-        }, 0);
-      };
+      const sumValidMap = obj => !obj || typeof obj !== 'object' ? 0 : Object.entries(obj).reduce((acc, [k, v]) => (isNaN(Number(k)) || Number(k) >= 8000) ? acc : acc + (Number(v) || 0), 0);
       const totalGex = sumValidMap(s.gex_data), gex0 = sumValidMap(s.gex_0dte);
       const netDelta = sumValidMap(s.net_delta_data), delta0 = sumValidMap(s.net_delta_0dte);
       if (s.gex_data && s.atm_price) {
@@ -983,8 +809,7 @@
       document.getElementById('qDeltaVals').textContent = `${netDelta >= 0 ? '+' : ''}${netDelta.toFixed(1)} / ${delta0 >= 0 ? '+' : ''}${delta0.toFixed(1)}`;
       document.getElementById('qAvgIv').textContent = `${(Number(s.avg_iv || 0) * 100).toFixed(2)}% / ±$${Number(s.exp_move || 0).toFixed(2)}`;
       document.getElementById('qEmPain').textContent = `$${futuresToSpot(Number(s.min_1d || 0)).toFixed(0)}–$${futuresToSpot(Number(s.max_1d || 0)).toFixed(0)} / $${futuresToSpot(Number(s.max_pain || 0)).toFixed(0)}`;
-      rebuildKeyLevels();
-      updateQuantAnalytics();
+      rebuildKeyLevels(); updateQuantAnalytics();
     } catch (e) {} finally { snapInFlight = false; }
   }
 
@@ -993,29 +818,20 @@
     const cols = ['timestamp', 'symbol', 'instrument_class', 'side', 'code', 'strike', 'size', 'premium', 'futures_price', 'spot_eq_price'];
     const lines = [cols.join(',')];
     rawTrades.forEach(t => {
-      const c = classify(t);
-      const fp = parseFloat(t.underlying_price);
-      const sp = isNaN(fp) ? '' : futuresToSpot(fp).toFixed(2);
-      lines.push([
-        `"${(t.timestamp || '').replace(/"/g, '""')}"`, `"${(t.symbol || 'GC').replace(/"/g, '""')}"`,
-        `"${(t.instrument_class || '').replace(/"/g, '""')}"`, `"${(t.side || '').replace(/"/g, '""')}"`,
-        c.code, t.strike ?? '', t.size ?? '', t.premium ?? '', t.underlying_price ?? '', sp
-      ].join(','));
+      const c = classify(t), fp = parseFloat(t.underlying_price), sp = isNaN(fp) ? '' : futuresToSpot(fp).toFixed(2);
+      lines.push([`"${(t.timestamp||'').replace(/"/g,'""')}"`, `"${(t.symbol||'GC').replace(/"/g,'""')}"`, `"${(t.instrument_class||'').replace(/"/g,'""')}"`, `"${(t.side||'').replace(/"/g,'""')}"`, c.code, t.strike??'', t.size??'', t.premium??'', t.underlying_price??'', sp].join(','));
     });
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url;
-    a.download = `gold_otl_flow_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`;
+    const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url;
+    a.download = `gold_otl_flow_${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.csv`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
   }
 
   function calcDVWAPSeries(candles) {
     let curDay = '', cumPV = 0, cumV = 0;
     return candles.map(c => {
-      const day = getBDDayKey(c.time);
-      if (day !== curDay) { curDay = day; cumPV = 0; cumV = 0; }
-      const typ = (c.high + c.low + c.close) / 3, v = Math.max(c.vol || 0, 0);
-      cumPV += typ * v; cumV += v;
+      const day = getBDDayKey(c.time); if (day !== curDay) { curDay = day; cumPV = 0; cumV = 0; }
+      const v = Math.max(c.vol || 0, 0); cumPV += ((c.high + c.low + c.close) / 3) * v; cumV += v;
       return cumV > 0 ? cumPV / cumV : c.close;
     });
   }
@@ -1023,7 +839,7 @@
   function calcRealizedVol(candles, windowBars, barMinutes) {
     if (candles.length < windowBars + 2) return null;
     const slice = candles.slice(-windowBars - 1), rets = [];
-    for (let i = 1; i < slice.length; i++) if (slice[i - 1].close > 0 && slice[i].close > 0) rets.push(Math.log(slice[i].close / slice[i - 1].close));
+    for (let i = 1; i < slice.length; i++) if (slice[i-1].close > 0 && slice[i].close > 0) rets.push(Math.log(slice[i].close / slice[i-1].close));
     if (rets.length < 3) return null;
     const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
     const variance = rets.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / (rets.length - 1);
@@ -1031,15 +847,12 @@
   }
 
   function updateQuantAnalytics() {
-    const tfMinMap = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60 };
-    const barMin = tfMinMap[currentTF] || 1, eo = effOffset();
+    const tfMinMap = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60 }, barMin = tfMinMap[currentTF] || 1, eo = effOffset();
     let vwapPos = 'NEUTRAL';
     if (rawCandles.length > 5) {
       const adj = rawCandles.map(c => ({ time: c.time, high: c.high + eo, low: c.low + eo, close: c.close + eo, vol: c.vol || 0 }));
-      const dvSeries = calcDVWAPSeries(adj);
-      latestDVWAP = dvSeries[dvSeries.length - 1];
-      const spotNow = liveSpot ?? adj[adj.length - 1].close;
-      const dist = spotNow - latestDVWAP;
+      latestDVWAP = calcDVWAPSeries(adj)[adj.length - 1];
+      const spotNow = liveSpot ?? adj[adj.length - 1].close, dist = spotNow - latestDVWAP;
       vwapPos = dist >= 0 ? 'ABOVE' : 'BELOW';
       const dEl = document.getElementById('qVwapDist');
       dEl.textContent = `$${latestDVWAP.toFixed(1)} (${dist >= 0 ? '+' : ''}${dist.toFixed(1)})`;
@@ -1047,26 +860,19 @@
       const vp = document.getElementById('vwapPill');
       vp.textContent = dist >= 0 ? 'ABOVE VWAP' : 'BELOW VWAP';
       vp.className = 'qpill ' + (dist >= 0 ? 'bull' : 'bear');
-      const rv15 = calcRealizedVol(adj, Math.max(4, Math.round(15 / barMin)), barMin);
-      const rv60 = calcRealizedVol(adj, Math.max(4, Math.round(60 / barMin)), barMin);
-      const rv1d = calcRealizedVol(adj, Math.min(adj.length - 2, Math.max(10, Math.round(1440 / barMin))), barMin);
       const fRV = v => (v !== null && isFinite(v)) ? `${v.toFixed(1)}%` : '--';
-      document.getElementById('qRVol').textContent = `${fRV(rv15)} / ${fRV(rv60)} / ${fRV(rv1d)}`;
+      document.getElementById('qRVol').textContent = `${fRV(calcRealizedVol(adj, Math.max(4, Math.round(15/barMin)), barMin))} / ${fRV(calcRealizedVol(adj, Math.max(4, Math.round(60/barMin)), barMin))} / ${fRV(calcRealizedVol(adj, Math.min(adj.length-2, Math.max(10, Math.round(1440/barMin))), barMin))}`;
     }
     let ntmBias = 'NEUTRAL', mom15 = 0, mom30 = 0, mom60 = 0, optCvd5 = 0;
     if (rawTrades.length) {
-      const refPrice = cmePrice || (latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3600));
-      const nowMs = Date.now();
+      const refPrice = cmePrice || (latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3600)), nowMs = Date.now();
       let ntmBull = 0, ntmBear = 0, callPrem = 0, putPrem = 0;
       const byCode = { LC: {}, SC: {}, LP: {}, SP: {} };
       rawTrades.forEach(t => {
         const prem = Number(t.premium) || 0, lots = Number(t.size) || 0, strike = parseFloat(t.strike || 0), cls = classify(t);
         const ts = new Date(t.timestamp).getTime(), ageMin = isNaN(ts) ? 9999 : (nowMs - ts) / 60000;
         if (cls.code === 'LC' || cls.code === 'SC') callPrem += prem; else putPrem += prem;
-        if (strike > 0 && strike < 8000) {
-          if (!byCode[cls.code][strike]) byCode[cls.code][strike] = { prem: 0, lots: 0 };
-          byCode[cls.code][strike].prem += prem; byCode[cls.code][strike].lots += lots;
-        }
+        if (strike > 0 && strike < 8000) { if (!byCode[cls.code][strike]) byCode[cls.code][strike] = { prem: 0, lots: 0 }; byCode[cls.code][strike].prem += prem; byCode[cls.code][strike].lots += lots; }
         if (strike > 0 ? Math.abs(strike - refPrice) <= 45 : true) { if (cls.dir > 0) ntmBull += prem; else ntmBear += prem; }
         if (ageMin <= 5) optCvd5 += cls.dir * prem;
         if (ageMin <= 15) mom15 += cls.dir * prem;
@@ -1074,38 +880,29 @@
         if (ageMin <= 60) mom60 += cls.dir * prem;
       });
       const ntmTotal = ntmBull + ntmBear, bullPct = ntmTotal > 0 ? Math.round((ntmBull / ntmTotal) * 100) : 50;
-      document.getElementById('qNtmSplit').textContent = `${fmtP(ntmBull)} (${bullPct}%) vs ${fmtP(ntmBear)} (${100 - bullPct}%)`;
-      document.getElementById('ntmBarBull').style.width = `${bullPct}%`;
-      document.getElementById('ntmBarBear').style.width = `${100 - bullPct}%`;
+      document.getElementById('qNtmSplit').textContent = `${fmtP(ntmBull)} (${bullPct}%) vs ${fmtP(ntmBear)} (${100-bullPct}%)`;
+      document.getElementById('ntmBarBull').style.width = `${bullPct}%`; document.getElementById('ntmBarBear').style.width = `${100-bullPct}%`;
       if (ntmBull > ntmBear * 1.1) ntmBias = 'BULL'; else if (ntmBear > ntmBull * 1.1) ntmBias = 'BEAR';
-      const np = document.getElementById('ntmPill'); np.textContent = ntmBias; np.className = 'qpill ' + (ntmBias === 'BULL' ? 'bull' : (ntmBias === 'BEAR' ? 'bear' : ''));
+      const np = document.getElementById('ntmPill'); np.textContent = ntmBias; np.className = 'qpill ' + (ntmBias==='BULL'?'bull':(ntmBias==='BEAR'?'bear':''));
       document.getElementById('qMomentum').textContent = `${fmtSignedP(mom15)} / ${fmtSignedP(mom30)} / ${fmtSignedP(mom60)}`;
       const ocEl = document.getElementById('qOptCvd'); ocEl.textContent = fmtSignedP(optCvd5); ocEl.style.color = optCvd5 >= 0 ? '#4ade80' : '#f87171';
       const pcRatio = callPrem > 0 ? (putPrem / callPrem) : 0;
-      const pcEl = document.getElementById('pcPill'); pcEl.textContent = `P/C ${pcRatio.toFixed(2)}`; pcEl.className = 'qpill ' + (pcRatio > 1.2 ? 'bear' : (pcRatio < 0.8 ? 'bull' : ''));
-      const topOf = obj => {
-        const ent = Object.entries(obj).sort((a, b) => b[1].prem - a[1].prem)[0];
-        if (!ent) return '--';
-        return `$${Number(ent[0]).toFixed(0)} (${fmtP(ent[1].prem)}${ent[1].lots > 0 ? ` | ${Math.round(ent[1].lots)}L` : ''})`;
-      };
+      const pcEl = document.getElementById('pcPill'); pcEl.textContent = `P/C ${pcRatio.toFixed(2)}`; pcEl.className = 'qpill ' + (pcRatio>1.2?'bear':(pcRatio<0.8?'bull':''));
+      const topOf = obj => { const ent = Object.entries(obj).sort((a,b)=>b[1].prem-a[1].prem)[0]; return ent ? `$${Number(ent[0]).toFixed(0)} (${fmtP(ent[1].prem)}${ent[1].lots>0?` | ${Math.round(ent[1].lots)}L`:''})` : '--'; };
       document.getElementById('qTopCalls').textContent = `${topOf(byCode.LC)} | ${topOf(byCode.SC)}`;
       document.getElementById('qTopPuts').textContent = `${topOf(byCode.LP)} | ${topOf(byCode.SP)}`;
     }
     const gexTxt = document.getElementById('gexPill').textContent, isShortGamma = gexTxt === 'SHORT GAMMA';
     const cwTxt = `$${futuresToSpot(callWallPrice).toFixed(0)}`, pwTxt = `$${futuresToSpot(putWallPrice).toFixed(0)}`;
     const magTxt = latestSnapshot && latestSnapshot.poc ? `$${futuresToSpot(Number(latestSnapshot.poc)).toFixed(0)}` : pwTxt;
-    const planTxt = isShortGamma ? `Plan: Short Gamma — Fade rallies near Magnet ${magTxt} / CW ${cwTxt} | Target PW ${pwTxt}` : (gexTxt === 'LONG GAMMA' ? `Plan: Long Gamma — Buy dips near PW ${pwTxt} | Fade Magnet ${magTxt} / CW ${cwTxt}` : '');
+    const planTxt = isShortGamma ? `Plan: Short Gamma — Fade near CW ${cwTxt} | Buy dips near PW ${pwTxt}` : (gexTxt === 'LONG GAMMA' ? `Plan: Long Gamma — Buy dips near PW ${pwTxt} | Fade CW ${cwTxt}` : '');
     const gateBar = document.getElementById('gateBar'), gateTitle = document.getElementById('gateTitle'), gateDetail = document.getElementById('gateDetail');
     const momDir = (mom15 >= 0 && mom30 >= 0) ? 'BULL' : ((mom15 < 0 && mom30 < 0) ? 'BEAR' : 'MIXED');
-    if (!rawTrades.length || vwapPos === 'NEUTRAL') {
-      gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: WAITING FOR DATA'; gateDetail.textContent = 'Waiting for live D-VWAP & OTL flow ticks...';
-    } else if (vwapPos === 'ABOVE' && ntmBias === 'BULL' && momDir === 'BULL') {
-      gateBar.className = 'gate-bar bull mono'; gateTitle.textContent = 'GATE: BULLISH ALIGNED (BUY BIAS)'; gateDetail.textContent = `Spot ABOVE D-VWAP + NTM ±$45 BULL + Mom (${fmtSignedP(mom15)}/${fmtSignedP(mom30)})${planTxt ? ' · ' + planTxt : ''}`;
-    } else if (vwapPos === 'BELOW' && ntmBias === 'BEAR' && momDir === 'BEAR') {
-      gateBar.className = 'gate-bar bear mono'; gateTitle.textContent = 'GATE: BEARISH ALIGNED (SELL BIAS)'; gateDetail.textContent = `Spot BELOW D-VWAP + NTM ±$45 BEAR + Mom (${fmtSignedP(mom15)}/${fmtSignedP(mom30)})${planTxt ? ' · ' + planTxt : ''}`;
-    } else {
-      gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: NO ENTRY (CONFLICT)'; gateDetail.textContent = `Spot ${vwapPos} D-VWAP · Mom ${momDir} · NTM ${ntmBias}${planTxt ? ' · ' + planTxt : ''}`;
-    }
+    if (!rawTrades.length || vwapPos === 'NEUTRAL') { gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: WAITING FOR DATA'; gateDetail.textContent = 'Waiting for live D-VWAP & OTL flow ticks...'; }
+    else if (vwapPos === 'ABOVE' && ntmBias === 'BULL' && momDir === 'BULL') { gateBar.className = 'gate-bar bull mono'; gateTitle.textContent = 'GATE: BULLISH ALIGNED (BUY BIAS)'; gateDetail.textContent = `Spot ABOVE D-VWAP + NTM BULL · ${planTxt}`; }
+    else if (vwapPos === 'BELOW' && ntmBias === 'BEAR' && momDir === 'BEAR') { gateBar.className = 'gate-bar bear mono'; gateTitle.textContent = 'GATE: BEARISH ALIGNED (SELL BIAS)'; gateDetail.textContent = `Spot BELOW D-VWAP + NTM BEAR · ${planTxt}`; }
+    else { gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: NO ENTRY (CONFLICT)'; gateDetail.textContent = `Spot ${vwapPos} D-VWAP · Mom ${momDir} · NTM ${ntmBias}${planTxt ? ' · ' + planTxt : ''}`; }
+    updateTradePlanStrip();
   }
 
   function connectWS(tf) {
@@ -1117,8 +914,7 @@
     ws.onmessage = (evt) => {
       if (klineWS !== ws || currentTF !== tf || isLoadingKlines || !rawCandles.length) return;
       try {
-        const msg = JSON.parse(evt.data);
-        if (!msg.k || msg.k.i !== tf) return;
+        const msg = JSON.parse(evt.data); if (!msg.k || msg.k.i !== tf) return;
         const k = msg.k, kVol = parseFloat(k.v) || 0, kBuy = Math.min(kVol, Math.max(0, parseFloat(k.V) || 0));
         const tick = { time: Number(k.t), open: parseFloat(k.o), high: parseFloat(k.h), low: parseFloat(k.l), close: parseFloat(k.c), vol: kVol, buyVol: kBuy };
         if (isNaN(tick.close) || tick.close <= 0) return;
@@ -1126,21 +922,15 @@
         if (tick.time === last.time) {
           if (tf === '1m' && Math.abs(tick.open - last.open) <= 1.50) tick.open = last.open;
           if (Date.now() - lastAggTradeTs < 450) tick.close = last.close;
-          tick.high = Math.max(tick.high, last.high, tick.open, tick.close);
-          tick.low = Math.min(tick.low, last.low, tick.open, tick.close);
+          tick.high = Math.max(tick.high, last.high, tick.open, tick.close); tick.low = Math.min(tick.low, last.low, tick.open, tick.close);
           rawCandles[rawCandles.length - 1] = tick;
         } else if (tick.time > last.time) {
           if (tick.time - last.time > tfMs * 6) { loadKlines(); return; }
           if (tf === '1m' && Math.abs(tick.open - last.close) <= 1.50) { tick.open = last.close; if (tick.open > tick.high) tick.high = tick.open; if (tick.open < tick.low) tick.low = tick.open; }
-          rawCandles.push(tick);
-          if (rawCandles.length > 600) rawCandles.shift();
-          else if (viewOffset > 0) viewOffset += 1;
-          markCandlesDirty();
+          rawCandles.push(tick); if (rawCandles.length > 600) rawCandles.shift(); else if (viewOffset > 0) viewOffset += 1; markCandlesDirty();
         }
-        latestRawPrice = rawCandles[rawCandles.length - 1].close;
-        liveSpot = latestRawPrice + effOffset();
-        scheduleKpiUpdate(liveSpot);
-        scheduleDraw();
+        latestRawPrice = rawCandles[rawCandles.length - 1].close; liveSpot = latestRawPrice + effOffset();
+        scheduleKpiUpdate(liveSpot); scheduleDraw();
       } catch (e) {}
     };
     ws.onerror = () => { if (klineWS === ws && currentTF === tf) { dot.className = 'dot err'; txt.textContent = 'WS Retry...'; } };
@@ -1153,14 +943,11 @@
     tradeWS = ws;
     ws.onmessage = (evt) => {
       try {
-        const t = JSON.parse(evt.data);
-        const price = parseFloat(t.p), qty = parseFloat(t.q), usd = price * qty, isSell = Boolean(t.m);
+        const t = JSON.parse(evt.data), price = parseFloat(t.p), qty = parseFloat(t.q), usd = price * qty, isSell = Boolean(t.m);
         if (isNaN(price) || price <= 0) return;
         if (!isLoadingKlines && rawCandles.length && Math.abs(price - rawCandles[rawCandles.length - 1].close) > 25) return;
-        lastAggTradeTs = Date.now(); latestRawPrice = price;
-        const synced = price + effOffset(); liveSpot = synced;
+        lastAggTradeTs = Date.now(); latestRawPrice = price; liveSpot = price + effOffset();
         const tfMs = TF_MS[currentTF] || 60000, barTime = Math.floor(t.T / tfMs) * tfMs;
-
         if (!isLoadingKlines && rawCandles.length) {
           const last = rawCandles[rawCandles.length - 1], safeQty = (!isNaN(qty) && qty > 0) ? qty : 0;
           if (barTime === last.time) {
@@ -1168,28 +955,13 @@
             last.vol = (last.vol || 0) + safeQty; if (!isSell) last.buyVol = (last.buyVol || 0) + safeQty; else last.buyVol = Math.min(last.vol, last.buyVol || 0);
           } else if (barTime > last.time && (barTime - last.time) <= tfMs * 3) {
             rawCandles.push({ time: barTime, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price, vol: safeQty, buyVol: isSell ? 0 : safeQty });
-            if (rawCandles.length > 600) rawCandles.shift();
-            else if (viewOffset > 0) viewOffset += 1;
-            markCandlesDirty();
+            if (rawCandles.length > 600) rawCandles.shift(); else if (viewOffset > 0) viewOffset += 1; markCandlesDirty();
           }
-
-          const prevPulse = candleFlowPulse.get(barTime) || { side: null, burst: 0, until: 0, lastUsd: 0 };
-          const sideNow = isSell ? 'SELL' : 'BUY';
-          candleFlowPulse.set(barTime, {
-            side: sideNow,
-            burst: (prevPulse.side === sideNow ? prevPulse.burst : 0) + (usd >= 500 ? usd : qty * 100),
-            until: Date.now() + 2400,
-            lastUsd: usd
-          });
-          if (candleFlowPulse.size > 400) {
-            const oldestKey = candleFlowPulse.keys().next().value;
-            candleFlowPulse.delete(oldestKey);
-          }
-
-          scheduleKpiUpdate(synced);
-          scheduleDraw();
+          const prevPulse = candleFlowPulse.get(barTime) || { side: null, burst: 0, until: 0 }, sideNow = isSell ? 'SELL' : 'BUY';
+          candleFlowPulse.set(barTime, { side: sideNow, burst: (prevPulse.side === sideNow ? prevPulse.burst : 0) + (usd >= 500 ? usd : qty * 100), until: Date.now() + 2400 });
+          if (candleFlowPulse.size > 400) candleFlowPulse.delete(candleFlowPulse.keys().next().value);
+          scheduleKpiUpdate(liveSpot); scheduleDraw();
         }
-
         if (usd >= 500) {
           tapeRows.unshift({ time: t.T, rawPrice: price, usd, isSell });
           if (tapeRows.length > 16) tapeRows.pop();
@@ -1203,59 +975,46 @@
   function renderTape() {
     const el = document.getElementById('whaleTape');
     if (!tapeRows.length) return;
-    el.innerHTML = tapeRows.map(w => `<div class="tape-row ${w.isSell ? 'sell' : 'buy'}"><span>${formatBDTime(w.time, true)} ${w.isSell ? 'SELL' : 'BUY '}</span><span>$${(w.rawPrice + effOffset()).toFixed(2)}</span><b>${fmtP(w.usd)}</b></div>`).join('');
+    el.innerHTML = tapeRows.map(w => `<div class="tape-row ${w.isSell?'sell':'buy'}"><span>${formatBDTime(w.time,true)} ${w.isSell?'SELL':'BUY '}</span><span>$${(w.rawPrice+effOffset()).toFixed(2)}</span><b>${fmtP(w.usd)}</b></div>`).join('');
   }
 
   async function loadDepth() {
-    if (depthInFlight) return;
-    depthInFlight = true;
+    if (depthInFlight) return; depthInFlight = true;
     try {
       const r = await fetchWithTimeout('https://api.binance.com/api/v3/depth?symbol=PAXGUSDT&limit=100', {}, 4000);
-      const d = await r.json();
-      if (!Array.isArray(d.bids) || !Array.isArray(d.asks)) return;
+      const d = await r.json(); if (!Array.isArray(d.bids) || !Array.isArray(d.asks)) return;
       const binDepth = (levels, binSize = 1.0) => {
         const map = {};
         levels.forEach(item => {
-          const p = parseFloat(item[0]), q = parseFloat(item[1]), usd = p * q, bPrice = Math.floor(p / binSize) * binSize;
+          const p = parseFloat(item[0]), q = parseFloat(item[1]), bPrice = Math.floor(p / binSize) * binSize;
           if (!map[bPrice]) map[bPrice] = { price: bPrice, qty: 0, usd: 0 };
-          map[bPrice].qty += q; map[bPrice].usd += usd;
+          map[bPrice].qty += q; map[bPrice].usd += p * q;
         });
         return Object.values(map);
       };
-      depthBids = binDepth(d.bids, 1.0).sort((a, b) => b.price - a.price);
-      depthAsks = binDepth(d.asks, 1.0).sort((a, b) => a.price - b.price);
-      const topBid = [...depthBids].sort((a, b) => b.usd - a.usd)[0], topAsk = [...depthAsks].sort((a, b) => b.usd - a.usd)[0];
-      if (topBid) document.getElementById('statBidWall').textContent = `$${(topBid.price + effOffset()).toFixed(1)} (${fmtP(topBid.usd)})`;
-      if (topAsk) document.getElementById('statAskWall').textContent = `$${(topAsk.price + effOffset()).toFixed(1)} (${fmtP(topAsk.usd)})`;
+      depthBids = binDepth(d.bids, 1.0).sort((a,b)=>b.price-a.price); depthAsks = binDepth(d.asks, 1.0).sort((a,b)=>a.price-b.price);
+      const topBid = [...depthBids].sort((a,b)=>b.usd-a.usd)[0], topAsk = [...depthAsks].sort((a,b)=>b.usd-a.usd)[0];
+      if (topBid) document.getElementById('statBidWall').textContent = `$${(topBid.price+effOffset()).toFixed(1)} (${fmtP(topBid.usd)})`;
+      if (topAsk) document.getElementById('statAskWall').textContent = `$${(topAsk.price+effOffset()).toFixed(1)} (${fmtP(topAsk.usd)})`;
       scheduleDraw();
     } catch (e) {} finally { depthInFlight = false; }
   }
 
   async function loadKlines() {
-    const tf = currentTF, seq = ++klineSeq;
-    isLoadingKlines = true;
+    const tf = currentTF, seq = ++klineSeq; isLoadingKlines = true;
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     if (klineWS) { klineWS.onclose = null; klineWS.onerror = null; klineWS.close(); klineWS = null; }
-    txt.textContent = `Loading ${tf.toUpperCase()}...`;
-    viewCount = DEFAULT_VIEW_COUNT; viewOffset = -10; priceZoom = 1.0; pricePan = 0.0;
+    txt.textContent = `Loading ${tf.toUpperCase()}...`; viewCount = DEFAULT_VIEW_COUNT; viewOffset = -10; priceZoom = 1.0; pricePan = 0.0;
     try {
       const r = await fetchWithTimeout(`https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${tf}&limit=500`, {}, 7000);
-      const data = await r.json();
-      if (seq !== klineSeq || currentTF !== tf) return;
-      if (!Array.isArray(data) || !data.length) throw new Error('Empty klines');
+      const data = await r.json(); if (seq !== klineSeq || currentTF !== tf) return;
       const seen = new Set();
-      rawCandles = data
-        .map(k => ({ time: Number(k[0]), open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]), close: parseFloat(k[4]), vol: parseFloat(k[5]) || 0, buyVol: Math.min(parseFloat(k[5]) || 0, Math.max(0, parseFloat(k[9]) || 0)) }))
-        .filter(c => c.time > 0 && isFinite(c.close) && !seen.has(c.time) && (seen.add(c.time), true))
-        .sort((a, b) => a.time - b.time);
+      rawCandles = data.map(k => ({ time: Number(k[0]), open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]), close: parseFloat(k[4]), vol: parseFloat(k[5])||0, buyVol: Math.min(parseFloat(k[5])||0, Math.max(0, parseFloat(k[9])||0)) }))
+        .filter(c => c.time > 0 && isFinite(c.close) && !seen.has(c.time) && (seen.add(c.time), true)).sort((a,b)=>a.time-b.time);
       latestRawPrice = rawCandles[rawCandles.length - 1].close;
-      if (lastGoldXauRaw !== null) {
-        const targetOff = lastGoldXauRaw - latestRawPrice;
-        if (!offsetInitialized || Math.abs(targetOff - priceOffset) > 15) { priceOffset = targetOff; offsetInitialized = true; }
-      }
-      liveSpot = latestRawPrice + effOffset();
-      markCandlesDirty(); updateOffsetBadge();
-      const hi = Math.max(...rawCandles.map(c => c.high + effOffset())), lo = Math.min(...rawCandles.map(c => c.low + effOffset()));
+      if (lastGoldXauRaw !== null) { const tOff = lastGoldXauRaw - latestRawPrice; if (!offsetInitialized || Math.abs(tOff - priceOffset) > 15) { priceOffset = tOff; offsetInitialized = true; } }
+      liveSpot = latestRawPrice + effOffset(); markCandlesDirty(); updateOffsetBadge();
+      const hi = Math.max(...rawCandles.map(c=>c.high+effOffset())), lo = Math.min(...rawCandles.map(c=>c.low+effOffset()));
       document.getElementById('kpiRange').textContent = `${tf.toUpperCase()} Range: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
       updateKPIPriceDisplay(liveSpot, true); updateQuantAnalytics(); scheduleDraw(); connectWS(tf);
     } catch (e) { if (seq === klineSeq) { dot.className = 'dot err'; txt.textContent = 'Feed Error'; } }
@@ -1263,78 +1022,51 @@
   }
 
   async function updateSpotOffset() {
-    if (offsetInFlight) return;
-    offsetInFlight = true;
+    if (offsetInFlight) return; offsetInFlight = true;
     try {
       let fetchedPrice = null;
-      try {
-        const r = await fetchWithTimeout('https://api.gold-api.com/price/XAU', { cache: 'no-store' }, 2200);
-        const d = await r.json(); if (d && d.price) fetchedPrice = Number(d.price);
-      } catch (e) {}
-      if (fetchedPrice === null || isNaN(fetchedPrice)) {
-        try {
-          const r = await fetchWithTimeout('/api/gold-price', { cache: 'no-store' }, 2500);
-          const d = await r.json(); if (d && d.price) fetchedPrice = Number(d.price);
-        } catch (e) {}
-      }
+      try { const r = await fetchWithTimeout('https://api.gold-api.com/price/XAU', { cache: 'no-store' }, 2200); const d = await r.json(); if (d && d.price) fetchedPrice = Number(d.price); } catch (e) {}
+      if (fetchedPrice === null || isNaN(fetchedPrice)) { try { const r = await fetchWithTimeout('/api/gold-price', { cache: 'no-store' }, 2500); const d = await r.json(); if (d && d.price) fetchedPrice = Number(d.price); } catch (e) {} }
       if (fetchedPrice === null || isNaN(fetchedPrice) || fetchedPrice < 1000 || fetchedPrice > 10000) return;
       if (lastGoldXauRaw !== null && Math.abs(fetchedPrice - lastGoldXauRaw) > 15) {
         if (pendingOffsetJump !== null && Math.abs(fetchedPrice - pendingOffsetJump) <= 3) pendingOffsetJump = null;
         else { pendingOffsetJump = fetchedPrice; return; }
-      } else { pendingOffsetJump = null; }
+      } else pendingOffsetJump = null;
       lastGoldXauRaw = fetchedPrice;
       const refRaw = latestRawPrice !== null ? latestRawPrice : (rawCandles.length ? rawCandles[rawCandles.length - 1].close : null);
       if (refRaw !== null) {
         const targetOff = fetchedPrice - refRaw;
         if (!offsetInitialized) { priceOffset = targetOff; offsetInitialized = true; markCandlesDirty(); }
-        else {
-          const diff = targetOff - priceOffset, nextOff = priceOffset + diff * (Math.abs(diff) > 6.0 ? 0.5 : 0.22);
-          if (Math.abs(nextOff - priceOffset) >= 0.20) { priceOffset = nextOff; markCandlesDirty(); }
-        }
+        else { const diff = targetOff - priceOffset, nextOff = priceOffset + diff * (Math.abs(diff) > 6 ? 0.5 : 0.22); if (Math.abs(nextOff - priceOffset) >= 0.20) { priceOffset = nextOff; markCandlesDirty(); } }
         liveSpot = refRaw + effOffset();
-      } else { liveSpot = fetchedPrice + manualOffset; }
+      } else liveSpot = fetchedPrice + manualOffset;
       updateOffsetBadge(); rebuildKeyLevels(); updateKPIPriceDisplay(liveSpot, false); updateQuantAnalytics(); scheduleDraw();
     } finally { offsetInFlight = false; }
   }
 
   async function loadCME() {
-    if (cmeInFlight) return;
-    cmeInFlight = true;
+    if (cmeInFlight) return; cmeInFlight = true;
     try {
-      const r = await fetchWithTimeout('/api/cme-gold', {}, 8000);
-      const d = await r.json();
-      if (d.ok && d.price) {
-        cmePrice = Number(d.price);
-        document.getElementById('kpiCme').textContent = '$' + cmePrice.toFixed(2);
-        updateBasis();
-        rebuildKeyLevels();
-        updateQuantAnalytics();
-      }
-      else { document.getElementById('kpiCmeSub').textContent = 'CME unavailable'; }
-    } catch (e) { document.getElementById('kpiCmeSub').textContent = 'CME Offline'; }
-    finally { cmeInFlight = false; }
+      const r = await fetchWithTimeout('/api/cme-gold', {}, 8000), d = await r.json();
+      if (d.ok && d.price) { cmePrice = Number(d.price); document.getElementById('kpiCme').textContent = '$' + cmePrice.toFixed(2); updateBasis(); rebuildKeyLevels(); updateQuantAnalytics(); }
+      else document.getElementById('kpiCmeSub').textContent = 'CME unavailable';
+    } catch (e) { document.getElementById('kpiCmeSub').textContent = 'CME Offline'; } finally { cmeInFlight = false; }
   }
 
   async function loadOTL() {
-    if (otlInFlight) return;
-    otlInFlight = true;
+    if (otlInFlight) return; otlInFlight = true;
     const dot = document.getElementById('syncDot'), txt = document.getElementById('syncText');
     try {
-      const r = await fetchWithTimeout('/api/otl-bubbles', {}, 8000);
-      const d = await r.json();
+      const r = await fetchWithTimeout('/api/otl-bubbles', {}, 8000), d = await r.json();
       if (!d.ok) { dot.classList.add('err'); txt.textContent = d.error || 'OTL Error'; return; }
-      dot.classList.remove('err');
-      rawTrades = _extractListJS(d.trades, ['trades', 'data', 'results', 'items']);
-      txt.textContent = `OTL ${rawTrades.length}`;
+      dot.classList.remove('err'); rawTrades = _extractListJS(d.trades, ['trades', 'data', 'results', 'items']); txt.textContent = `OTL ${rawTrades.length}`;
       let buy = 0, sell = 0, hedge = 0;
-      rawTrades.forEach(t => { const p = Number(t.premium) || 0, g = classify(t).group; if (g === 'BUY') buy += p; else if (g === 'SELL') sell += p; else hedge += p; });
+      rawTrades.forEach(t => { const p = Number(t.premium)||0, g = classify(t).group; if (g==='BUY') buy+=p; else if (g==='SELL') sell+=p; else hedge+=p; });
       document.getElementById('kpiFlow').textContent = fmtP(buy + sell + hedge);
       document.getElementById('kpiFlowSub').textContent = `Buy ${fmtP(buy)} · Sell ${fmtP(sell)} · Hdg ${fmtP(hedge)}`;
-      const bs = buy + sell;
-      if (bs > 0) { document.getElementById('barBull').style.width = ((buy / bs) * 100).toFixed(1) + '%'; document.getElementById('barBear').style.width = ((sell / bs) * 100).toFixed(1) + '%'; }
+      if (buy + sell > 0) { document.getElementById('barBull').style.width = ((buy/(buy+sell))*100).toFixed(1)+'%'; document.getElementById('barBear').style.width = ((sell/(buy+sell))*100).toFixed(1)+'%'; }
       updateQuantAnalytics(); scheduleDraw();
-    } catch (e) { dot.classList.add('err'); txt.textContent = 'OTL Offline'; }
-    finally { otlInFlight = false; }
+    } catch (e) { dot.classList.add('err'); txt.textContent = 'OTL Offline'; } finally { otlInFlight = false; }
   }
 
   function drawPill(ctx, text, x, y, bg, border, textColor, align = 'left', padX = 5, h = 14) {
@@ -1349,22 +1081,14 @@
 
   function layoutRightLabels(labels, minY, maxY, blockZone, minGap = 16) {
     if (!labels.length) return [];
-    const items = labels.map(l => ({ ...l, drawY: Math.max(minY, Math.min(maxY, l.idealY)) }));
-    items.sort((a, b) => a.drawY - b.drawY);
-    for (let i = 1; i < items.length; i++) if (items[i].drawY - items[i - 1].drawY < minGap) items[i].drawY = items[i - 1].drawY + minGap;
-    if (items[items.length - 1].drawY > maxY) {
-      items[items.length - 1].drawY = maxY;
-      for (let i = items.length - 2; i >= 0; i--) if (items[i + 1].drawY - items[i].drawY < minGap) items[i].drawY = Math.max(minY, items[i + 1].drawY - minGap);
-    }
+    const items = labels.map(l => ({ ...l, drawY: Math.max(minY, Math.min(maxY, l.idealY)) })).sort((a, b) => a.drawY - b.drawY);
+    for (let i = 1; i < items.length; i++) if (items[i].drawY - items[i-1].drawY < minGap) items[i].drawY = items[i-1].drawY + minGap;
+    if (items[items.length-1].drawY > maxY) { items[items.length-1].drawY = maxY; for (let i = items.length-2; i >= 0; i--) if (items[i+1].drawY - items[i].drawY < minGap) items[i].drawY = Math.max(minY, items[i+1].drawY - minGap); }
     if (blockZone !== null) {
       const pad = 15;
       for (let i = 0; i < items.length; i++) if (Math.abs(items[i].drawY - blockZone) < pad) items[i].drawY = (items[i].idealY <= blockZone) ? Math.max(minY, blockZone - pad) : Math.min(maxY, blockZone + pad);
-      items.sort((a, b) => a.drawY - b.drawY);
-      for (let i = 1; i < items.length; i++) if (items[i].drawY - items[i - 1].drawY < minGap) items[i].drawY = items[i - 1].drawY + minGap;
-      if (items[items.length - 1].drawY > maxY) {
-        items[items.length - 1].drawY = maxY;
-        for (let i = items.length - 2; i >= 0; i--) if (items[i + 1].drawY - items[i].drawY < minGap) items[i].drawY = Math.max(minY, items[i + 1].drawY - minGap);
-      }
+      items.sort((a,b)=>a.drawY-b.drawY);
+      for (let i = 1; i < items.length; i++) if (items[i].drawY - items[i-1].drawY < minGap) items[i].drawY = items[i-1].drawY + minGap;
     }
     return items;
   }
@@ -1372,81 +1096,54 @@
   function splashRadius(prem) { return Math.max(8.5, Math.min(26, Math.sqrt(Math.max(prem, 0) / 1000000) * 26)); }
 
   function computeMT4VolumeProfile(allCandles, visibleCandles, rowCount, scope) {
-    let candles;
-    if (scope === 'visible' && visibleCandles && visibleCandles.length >= 3) {
-      candles = visibleCandles;
-    } else {
-      const bdDayStart = getBDDayStartMs(Date.now());
-      const sessionCandles = allCandles.filter(c => c.time >= bdDayStart);
-      candles = sessionCandles.length >= 5 ? sessionCandles : allCandles.slice(-60);
-    }
+    const candles = (scope === 'visible' && visibleCandles && visibleCandles.length >= 3) ? visibleCandles : (allCandles.filter(c => c.time >= getBDDayStartMs()).length >= 5 ? allCandles.filter(c => c.time >= getBDDayStartMs()) : allCandles.slice(-60));
     if (!candles.length) return null;
-    const lo = Math.min(...candles.map(c => c.low)), hi = Math.max(...candles.map(c => c.high)), step = Math.max(0.5, hi - lo) / rowCount;
-    const rows = Array.from({ length: rowCount }, (_, i) => ({ idx: i, pLow: lo + i * step, pHigh: lo + (i + 1) * step, pMid: lo + (i + 0.5) * step, vol: 0, buyVol: 0, sellVol: 0, delta: 0 }));
+    const lo = Math.min(...candles.map(c=>c.low)), hi = Math.max(...candles.map(c=>c.high)), step = Math.max(0.5, hi-lo) / rowCount;
+    const rows = Array.from({ length: rowCount }, (_, i) => ({ idx: i, pMid: lo + (i + 0.5) * step, vol: 0 }));
     candles.forEach(c => {
-      const iStart = Math.max(0, Math.min(rowCount - 1, Math.floor((Math.max(lo, c.low) - lo) / step)));
-      const iEnd = Math.max(iStart, Math.min(rowCount - 1, Math.floor((Math.min(hi, c.high) - lo) / step)));
-      const span = iEnd - iStart + 1, cVol = Math.max(0, c.vol || 0), cBuy = Math.min(cVol, Math.max(0, c.buyVol || 0));
-      const cSell = c.sellVol !== undefined ? Math.max(0, c.sellVol) : Math.max(0, cVol - cBuy);
-      for (let i = iStart; i <= iEnd; i++) { rows[i].vol += cVol / span; rows[i].buyVol += cBuy / span; rows[i].sellVol += cSell / span; rows[i].delta = rows[i].buyVol - rows[i].sellVol; }
+      const iS = Math.max(0, Math.min(rowCount-1, Math.floor((c.low-lo)/step))), iE = Math.max(iS, Math.min(rowCount-1, Math.floor((c.high-lo)/step)));
+      for (let i = iS; i <= iE; i++) rows[i].vol += Math.max(0, c.vol||0) / (iE-iS+1);
     });
     const totalVol = rows.reduce((s, r) => s + r.vol, 0);
-    let pocIdx = 0, maxVol = 0, maxAbsDelta = 0.0001;
-    rows.forEach((r, i) => { if (r.vol > maxVol) { maxVol = r.vol; pocIdx = i; } if (Math.abs(r.delta) > maxAbsDelta) maxAbsDelta = Math.abs(r.delta); });
-    const targetVA = totalVol * 0.70;
+    let pocIdx = 0, maxVol = 0.0001;
+    rows.forEach((r, i) => { if (r.vol > maxVol) { maxVol = r.vol; pocIdx = i; } });
     let vaSum = rows[pocIdx].vol, lowIdx = pocIdx, highIdx = pocIdx;
-    while (vaSum < targetVA && (lowIdx > 0 || highIdx < rowCount - 1)) {
-      const nL = lowIdx > 0 ? rows[lowIdx - 1].vol : -1, nH = highIdx < rowCount - 1 ? rows[highIdx + 1].vol : -1;
-      if (nH >= nL) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
+    while (vaSum < totalVol * 0.70 && (lowIdx > 0 || highIdx < rowCount - 1)) {
+      if ((highIdx<rowCount-1?rows[highIdx+1].vol:-1) >= (lowIdx>0?rows[lowIdx-1].vol:-1)) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
     }
-    return { rows, step, maxVol: Math.max(maxVol, 0.0001), maxAbsDelta, pocIdx, pocPrice: rows[pocIdx].pMid, valIdx: lowIdx, vahIdx: highIdx };
+    return { rows, step, maxVol, pocIdx, valIdx: lowIdx, vahIdx: highIdx };
   }
 
   function ensureBaseCache(eo) {
-    const prevLen = rawCandles.length - 1;
-    const key = `${currentTF}|${closedVersion}|${prevLen}|${rawCandles[0]?.time || 0}|${rawCandles[prevLen]?.time || 0}`;
+    const prevLen = rawCandles.length - 1, key = `${currentTF}|${closedVersion}|${prevLen}|${rawCandles[0]?.time||0}|${rawCandles[prevLen]?.time||0}`;
     if (baseCache && baseCache.key === key && Math.abs(baseCache.eo - eo) < 0.05) return baseCache;
-    const k9 = 2 / 10, k21 = 2 / 22, list = [], closedCloses = [];
+    const k9 = 2/10, k21 = 2/22, list = [], closedCloses = [];
     let prevE9 = null, prevE21 = null, prevCloseAdj = null, curDay = '', cumPV = 0, cumV = 0, cvd = 0, totalBuy = 0, totalSell = 0, smaSum = 0;
     for (let i = 0; i < prevLen; i++) {
-      const c = rawCandles[i];
-      let o = c.open + eo, h = c.high + eo, l = c.low + eo;
-      const cl = c.close + eo;
+      const c = rawCandles[i]; let o = c.open+eo, h = c.high+eo, l = c.low+eo; const cl = c.close+eo;
       if (currentTF === '1m' && prevCloseAdj !== null && Math.abs(o - prevCloseAdj) <= 1.50) { o = prevCloseAdj; if (o > h) h = o; if (o < l) l = o; }
       prevCloseAdj = cl;
-      const vol = c.vol || 0, bVol = Math.min(vol, Math.max(0, c.buyVol || 0)), sVol = Math.max(0, vol - bVol), delta = bVol - sVol;
+      const vol = c.vol||0, bVol = Math.min(vol, Math.max(0, c.buyVol||0)), sVol = Math.max(0, vol-bVol), delta = bVol-sVol;
       cvd += delta; totalBuy += bVol; totalSell += sVol;
-      prevE9 = i === 0 ? cl : (cl * k9 + prevE9 * (1 - k9));
-      prevE21 = i === 0 ? cl : (cl * k21 + prevE21 * (1 - k21));
-      closedCloses.push(cl); smaSum += cl; if (i >= 200) smaSum -= closedCloses[i - 200];
-      const sma200 = i >= 199 ? smaSum / 200 : null;
-      const day = getBDDayKey(c.time);
-      if (day !== curDay) { curDay = day; cumPV = 0; cumV = 0; }
-      cumPV += ((h + l + cl) / 3) * Math.max(vol, 0); cumV += Math.max(vol, 0);
-      list.push({ time: c.time, open: o, high: h, low: l, close: cl, ema9: prevE9, ema21: prevE21, sma200, dvwap: cumV > 0 ? cumPV / cumV : cl, vol, buyVol: bVol, sellVol: sVol, delta, cvd });
+      prevE9 = i===0?cl:(cl*k9+prevE9*(1-k9)); prevE21 = i===0?cl:(cl*k21+prevE21*(1-k21));
+      closedCloses.push(cl); smaSum += cl; if (i>=200) smaSum -= closedCloses[i-200];
+      const day = getBDDayKey(c.time); if (day !== curDay) { curDay = day; cumPV = 0; cumV = 0; }
+      cumPV += ((h+l+cl)/3)*Math.max(vol,0); cumV += Math.max(vol,0);
+      list.push({ time: c.time, open: o, high: h, low: l, close: cl, ema9: prevE9, ema21: prevE21, sma200: i>=199?smaSum/200:null, dvwap: cumV>0?cumPV/cumV:cl, vol, buyVol: bVol, sellVol: sVol, delta, cvd });
     }
-    let sma199Sum = 0;
-    if (prevLen >= 199) for (let i = prevLen - 199; i < prevLen; i++) sma199Sum += closedCloses[i];
+    let sma199Sum = 0; if (prevLen >= 199) for (let i = prevLen-199; i < prevLen; i++) sma199Sum += closedCloses[i];
     baseCache = { key, eo, list, prevE9, prevE21, prevCloseAdj, sma199Sum, curDay, cumPV, cumV, cvd, totalBuy, totalSell };
     return baseCache;
   }
 
   function buildAllCandlesFast(eo) {
     const base = ensureBaseCache(eo), last = rawCandles[rawCandles.length - 1];
-    let o = last.open + eo, h = last.high + eo, l = last.low + eo;
-    const cl = last.close + eo;
-    if (currentTF === '1m' && base.prevCloseAdj !== null && Math.abs(o - base.prevCloseAdj) <= 1.50) { o = base.prevCloseAdj; if (o > h) h = o; if (o < l) l = o; }
-    const vol = last.vol || 0, bVol = Math.min(vol, Math.max(0, last.buyVol || 0)), sVol = Math.max(0, vol - bVol), delta = bVol - sVol;
-    const cvd = base.cvd + delta, totalBuy = base.totalBuy + bVol, totalSell = base.totalSell + sVol;
-    const ema9 = base.prevE9 === null ? cl : (cl * (2 / 10) + base.prevE9 * (1 - 2 / 10));
-    const ema21 = base.prevE21 === null ? cl : (cl * (2 / 22) + base.prevE21 * (1 - 2 / 22));
-    const sma200 = rawCandles.length >= 200 ? (base.sma199Sum + cl) / 200 : null;
-    const day = getBDDayKey(last.time);
-    const cPV = (day === base.curDay ? base.cumPV : 0) + ((h + l + cl) / 3) * Math.max(vol, 0);
-    const cV = (day === base.curDay ? base.cumV : 0) + Math.max(vol, 0);
-    return { baseList: base.list, latest: { time: last.time, open: o, high: h, low: l, close: cl, ema9, ema21, sma200, dvwap: cV > 0 ? cPV / cV : cl, vol, buyVol: bVol, sellVol: sVol, delta, cvd }, totalCount: base.list.length + 1, totalBuy, totalSell, cvd };
+    let o = last.open+eo, h = last.high+eo, l = last.low+eo; const cl = last.close+eo;
+    if (currentTF === '1m' && base.prevCloseAdj !== null && Math.abs(o - base.prevCloseAdj) <= 1.50) { o = base.prevCloseAdj; if (o>h) h=o; if (o<l) l=o; }
+    const vol = last.vol||0, bVol = Math.min(vol, Math.max(0, last.buyVol||0)), sVol = Math.max(0, vol-bVol), delta = bVol-sVol;
+    const day = getBDDayKey(last.time), cPV = (day===base.curDay?base.cumPV:0)+((h+l+cl)/3)*Math.max(vol,0), cV = (day===base.curDay?base.cumV:0)+Math.max(vol,0);
+    return { baseList: base.list, latest: { time: last.time, open: o, high: h, low: l, close: cl, ema9: base.prevE9===null?cl:(cl*(2/10)+base.prevE9*(1-2/10)), ema21: base.prevE21===null?cl:(cl*(2/22)+base.prevE21*(1-2/22)), sma200: rawCandles.length>=200?(base.sma199Sum+cl)/200:null, dvwap: cV>0?cPV/cV:cl, vol, buyVol: bVol, sellVol: sVol, delta, cvd: base.cvd+delta }, totalCount: base.list.length+1, totalBuy: base.totalBuy+bVol, totalSell: base.totalSell+sVol, cvd: base.cvd+delta };
   }
-
   function getCandleAt(pack, idx) { return idx === pack.baseList.length ? pack.latest : pack.baseList[idx]; }
 
   function draw() {
@@ -1473,8 +1170,7 @@
     viewOffset = Math.max(-Math.floor(count * 0.45), Math.min(Math.max(0, totalLen - 15), Math.round(viewOffset)));
     const rightBarIdx = totalLen - 1 - viewOffset, leftBarIdx = rightBarIdx - count + 1;
     const visStart = Math.max(0, leftBarIdx), visEnd = Math.min(totalLen, rightBarIdx + 1);
-    const candles = [];
-    for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
+    const candles = []; for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
 
     const manualScale = Math.abs(priceZoom - 1) > 0.02 || Math.abs(pricePan) > 0.05;
     const viewInfoEl = document.getElementById('viewInfo');
@@ -1483,8 +1179,8 @@
 
     const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H, subTop = PAD_T + mainH + GAP_H;
     let cMin = Infinity, cMax = -Infinity;
-    for (let i = 0; i < candles.length; i++) { if (candles[i].low < cMin) cMin = candles[i].low; if (candles[i].high > cMax) cMax = candles[i].high; }
-    if (!isFinite(cMin) || !isFinite(cMax)) { cMin = latest.low - 5; cMax = latest.high + 5; }
+    candles.forEach(c => { if (c.low < cMin) cMin = c.low; if (c.high > cMax) cMax = c.high; });
+    if (!isFinite(cMin)) { cMin = latest.low - 5; cMax = latest.high + 5; }
     const padPrice = Math.max(2.0, cMax - cMin) * 0.16;
     const baseMid = (cMin - padPrice + cMax + padPrice) / 2, baseSpan = Math.max(1.0, (cMax + padPrice) - (cMin - padPrice));
     lastBaseSpan = baseSpan;
@@ -1493,54 +1189,22 @@
     const toY = pr => PAD_T + ((maxP - pr) / Math.max(maxP - minP, 0.01)) * mainH;
     const curPrice = latest.close, curY = (curPrice >= minP && curPrice <= maxP) ? toY(curPrice) : null;
 
-    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.setLineDash([2, 4]); ctx.lineWidth = 1; ctx.fillStyle = '#facc15'; ctx.font = '10.5px Consolas, monospace';
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.setLineDash([2, 4]); ctx.fillStyle = '#facc15'; ctx.font = '10.5px Consolas, monospace';
     for (let i = 0; i <= 8; i++) {
       const y = PAD_T + (i / 8) * mainH;
       ctx.beginPath(); ctx.moveTo(PAD_L, y); ctx.lineTo(W - PAD_R, y); ctx.stroke();
-      const skipLive = curY !== null && Math.abs(y - curY) < 13;
-      const skipCross = mouseY !== null && !isDragging && !isScalingPrice && mouseY <= PAD_T + mainH && Math.abs(y - mouseY) < 13;
-      if (!skipLive && !skipCross) ctx.fillText((maxP - (i / 8) * (maxP - minP)).toFixed(2), W - PAD_R + 8, y + 3.5);
+      if (!(curY !== null && Math.abs(y - curY) < 13)) ctx.fillText((maxP - (i / 8) * (maxP - minP)).toFixed(2), W - PAD_R + 8, y + 3.5);
     }
     ctx.restore();
 
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // LEFT VOLUME + DELTA PROFILE (Converted from Futures to Spot Eq.)
-    if (OPTS.otlZone) {
-      const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
-      const minPrem = Number(document.getElementById('minPrem').value) || 0;
-      const ff = document.getElementById('flowFilter').value;
-      const bins = {};
-      if (rawTrades.length > 0) {
-        rawTrades.forEach(t => {
-          const prem = Number(t.premium) || 0;
-          const pr = futuresToSpot(parseFloat(t.underlying_price));
-          if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
-          const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
-          const key = Math.floor(pr / binSize) * binSize;
-          if (!bins[key]) bins[key] = { price: key, buy: 0, sell: 0, hedge: 0, total: 0 };
-          if (grp === 'BUY') bins[key].buy += prem; else if (grp === 'SELL') bins[key].sell += prem; else bins[key].hedge += prem;
-          bins[key].total += prem;
-        });
-      }
-      const binList = Object.values(bins), maxTotal = Math.max(...binList.map(b => b.total), 1), maxBarW = Math.min(130, plotW * 0.13);
-      binList.forEach(b => {
-        const yTop = toY(b.price + binSize) + 1, yBot = toY(b.price) - 1, h = Math.max(3, yBot - yTop);
-        let xCur = PAD_L;
-        const wB = (b.buy / maxTotal) * maxBarW, wS = (b.sell / maxTotal) * maxBarW, wH = (b.hedge / maxTotal) * maxBarW;
-        if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.24)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
-        if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.24)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
-        if (wH > 0.5) { ctx.fillStyle = 'rgba(255,153,0,0.26)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
-      });
-    }
-
-    // VOLUME PROFILE
+    // VOLUME PROFILE (Sessions / Visible)
     if (OPTS.profile && totalLen > 0) {
       const vpType = document.getElementById('vpType').value, vpPlace = document.getElementById('vpPlace').value;
       const vpRowNum = parseInt(document.getElementById('vpRows').value, 10) || 70;
       const vpScope = document.getElementById('vpScope').value || 'sessions';
-
       if (vpScope === 'sessions') {
         const allC = pack.baseList.concat(latest);
         const sessDefs = [
@@ -1551,117 +1215,98 @@
         const groups = {};
         allC.forEach((c, idx) => {
           const d = new Date(c.time + BD_OFFSET_MS), h = d.getUTCHours();
-          let dayKey = getBDDayKey(c.time);
-          if (h < 6) { const prev = new Date(c.time + BD_OFFSET_MS - 86400000); dayKey = prev.toISOString().slice(0, 10); }
+          let dayKey = getBDDayKey(c.time); if (h < 6) dayKey = new Date(c.time + BD_OFFSET_MS - 86400000).toISOString().slice(0, 10);
           const sd = sessDefs.find(s => s.check(h)), gKey = `${dayKey}|${sd.key}`;
           if (!groups[gKey]) groups[gKey] = { def: sd, startIdx: idx, endIdx: idx, candles: [] };
           groups[gKey].endIdx = idx; groups[gKey].candles.push(c);
         });
         Object.values(groups).forEach(g => {
           if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 3) return;
-          const lo = Math.min(...g.candles.map(c => c.low)), hi = Math.max(...g.candles.map(c => c.high));
-          const rowsCount = Math.min(60, Math.max(28, vpRowNum)), step = Math.max(0.4, hi - lo) / rowsCount;
-          const rows = Array.from({ length: rowsCount }, (_, i) => ({ idx: i, pLow: lo + i * step, pHigh: lo + (i + 1) * step, pMid: lo + (i + 0.5) * step, vol: 0, buyVol: 0, sellVol: 0 }));
+          const lo = Math.min(...g.candles.map(c=>c.low)), hi = Math.max(...g.candles.map(c=>c.high));
+          const rowsCount = Math.min(60, Math.max(28, vpRowNum)), step = Math.max(0.4, hi-lo) / rowsCount;
+          const rows = Array.from({ length: rowsCount }, (_, i) => ({ idx: i, pMid: lo + (i + 0.5) * step, vol: 0, buyVol: 0, sellVol: 0 }));
           g.candles.forEach(c => {
-            const iS = Math.max(0, Math.min(rowsCount - 1, Math.floor((Math.max(lo, c.low) - lo) / step)));
-            const iE = Math.max(iS, Math.min(rowsCount - 1, Math.floor((Math.min(hi, c.high) - lo) / step)));
-            const span = iE - iS + 1, cVol = Math.max(0, c.vol || 0), cBuy = Math.min(cVol, Math.max(0, c.buyVol || 0)), cSell = Math.max(0, cVol - cBuy);
-            for (let i = iS; i <= iE; i++) { rows[i].vol += cVol / span; rows[i].buyVol += cBuy / span; rows[i].sellVol += cSell / span; }
+            const iS = Math.max(0, Math.min(rowsCount-1, Math.floor((c.low-lo)/step))), iE = Math.max(iS, Math.min(rowsCount-1, Math.floor((c.high-lo)/step)));
+            const span = iE-iS+1, cVol = Math.max(0, c.vol||0), cBuy = Math.min(cVol, Math.max(0, c.buyVol||0));
+            for (let i = iS; i <= iE; i++) { rows[i].vol += cVol/span; rows[i].buyVol += cBuy/span; rows[i].sellVol += Math.max(0, cVol-cBuy)/span; }
           });
-          const totalVol = rows.reduce((s, r) => s + r.vol, 0);
-          let pocIdx = 0, maxVol = 0.0001;
+          const totalVol = rows.reduce((s, r) => s + r.vol, 0); let pocIdx = 0, maxVol = 0.0001;
           rows.forEach((r, i) => { if (r.vol > maxVol) { maxVol = r.vol; pocIdx = i; } });
-          const targetVA = totalVol * 0.70;
           let vaSum = rows[pocIdx].vol, lowIdx = pocIdx, highIdx = pocIdx;
-          while (vaSum < targetVA && (lowIdx > 0 || highIdx < rowsCount - 1)) {
-            const nL = lowIdx > 0 ? rows[lowIdx - 1].vol : -1, nH = highIdx < rowsCount - 1 ? rows[highIdx + 1].vol : -1;
-            if (nH >= nL) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
+          while (vaSum < totalVol * 0.70 && (lowIdx > 0 || highIdx < rowsCount - 1)) {
+            if ((highIdx<rowsCount-1?rows[highIdx+1].vol:-1) >= (lowIdx>0?rows[lowIdx-1].vol:-1)) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
           }
-          const xStart = Math.max(PAD_L, toXGlobal(g.startIdx)), xEnd = Math.min(W - PAD_R, toXGlobal(g.endIdx));
-          const sessW = Math.max(24, xEnd - xStart), maxBarW = Math.min(180, sessW * 0.58);
+          const xStart = Math.max(PAD_L, toXGlobal(g.startIdx)), xEnd = Math.min(W - PAD_R, toXGlobal(g.endIdx)), maxBarW = Math.min(180, Math.max(24, xEnd - xStart) * 0.58);
           ctx.save();
-          ctx.strokeStyle = g.def.anchor; ctx.globalAlpha = 0.45; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(xStart, PAD_T); ctx.lineTo(xStart, PAD_T + mainH); ctx.stroke();
+          ctx.strokeStyle = g.def.anchor; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(xStart, PAD_T); ctx.lineTo(xStart, PAD_T + mainH); ctx.stroke();
           ctx.fillStyle = g.def.anchor; ctx.globalAlpha = 0.03; ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
-          ctx.globalAlpha = 0.90; ctx.font = 'bold 9.5px Consolas, monospace'; ctx.fillText(g.def.label, xStart + 5, PAD_T + 12);
+          ctx.globalAlpha = 0.9; ctx.font = 'bold 9.5px Consolas, monospace'; ctx.fillText(g.def.label, xStart + 5, PAD_T + 12);
           rows.forEach(r => {
             const yC = toY(r.pMid); if (yC < PAD_T || yC > PAD_T + mainH) return;
             const bH = Math.max(1.6, Math.min(4.2, (step / Math.max(maxP - minP, 0.01)) * mainH * 0.78));
             const wTotal = (r.vol / maxVol) * maxBarW; if (wTotal < 1) return;
             const inVA = r.idx >= lowIdx && r.idx <= highIdx;
             if (vpType === 'askbid') {
-              const wB = (r.buyVol / maxVol) * maxBarW, wS = (r.sellVol / maxVol) * maxBarW;
               ctx.globalAlpha = inVA ? 0.78 : 0.35;
+              const wB = (r.buyVol / maxVol) * maxBarW, wS = (r.sellVol / maxVol) * maxBarW;
               ctx.fillStyle = '#00e5ff'; ctx.fillRect(xStart, yC - bH / 2, wB, bH);
               ctx.fillStyle = '#ff3b30'; ctx.fillRect(xStart + wB, yC - bH / 2, wS, bH);
             } else {
-              ctx.globalAlpha = r.idx === pocIdx ? 0.95 : (inVA ? 0.72 : 0.38);
+              ctx.globalAlpha = r.idx === pocIdx ? 0.95 : (inVA ? 0.65 : 0.32);
               ctx.fillStyle = r.idx === pocIdx ? g.def.poc : (inVA ? g.def.va : g.def.out);
               ctx.fillRect(xStart, yC - bH / 2, wTotal, bH);
             }
           });
           ctx.restore();
         });
-      } else {
-        const newKey = `${currentTF}|${vpScope}|${visStart}|${visEnd}|${closedVersion}|${vpRowNum}|${Math.round(eo * 10)}`;
-        if (!vpCache || vpCacheKey !== newKey || (Date.now() - vpBuiltAt >= 180)) {
-          vpCache = computeMT4VolumeProfile(pack.baseList.concat(latest), candles, vpRowNum, vpScope);
-          vpCacheKey = newKey; vpBuiltAt = Date.now();
-        }
-        const vp = vpCache;
-        if (vp) {
-          let anchorX = PAD_L, maxBarW = Math.min(220, plotW * 0.22), dir = 1;
-          if (vpPlace === 'center') { anchorX = PAD_L + plotW * 0.44; maxBarW = Math.min(225, plotW * 0.23); dir = 1; }
-          else if (vpPlace === 'right') { anchorX = W - PAD_R - 2; maxBarW = Math.min(200, plotW * 0.20); dir = -1; }
-          ctx.save(); ctx.globalAlpha = 0.56;
-          vp.rows.forEach(r => {
-            const yC = toY(r.pMid); if (yC < PAD_T - 2 || yC > PAD_T + mainH + 2) return;
-            const bH = Math.max(1.4, Math.min(3.4, (vp.step / Math.max(maxP - minP, 0.01)) * mainH * 0.62));
-            const w = r.vol > 0 ? Math.max(1.5, (r.vol / vp.maxVol) * maxBarW) : 0;
-            ctx.fillStyle = r.idx === vp.pocIdx ? '#ff1e1e' : ((r.idx >= vp.valIdx && r.idx <= vp.vahIdx) ? '#00d8e6' : '#e6c800');
-            ctx.fillRect(dir === 1 ? anchorX : anchorX - w, yC - bH / 2, w, bH);
-          });
-          ctx.restore();
-        }
       }
     }
 
+    // CLEAR BUY / SELL ENTRY ZONES BANDS ON CHART
+    const pwSpot = futuresToSpot(putWallPrice), cwSpot = futuresToSpot(callWallPrice);
+    if (pwSpot >= minP && pwSpot <= maxP) {
+      ctx.fillStyle = 'rgba(34,197,94,0.08)';
+      ctx.fillRect(PAD_L, toY(pwSpot + 3), plotW, Math.max(6, toY(pwSpot - 1) - toY(pwSpot + 3)));
+    }
+    if (cwSpot >= minP && cwSpot <= maxP) {
+      ctx.fillStyle = 'rgba(239,68,68,0.08)';
+      ctx.fillRect(PAD_L, toY(cwSpot + 1), plotW, Math.max(6, toY(cwSpot - 3) - toY(cwSpot + 1)));
+    }
+
     if (OPTS.liq && (depthBids.length || depthAsks.length)) {
-      const maxUsd = Math.max(...depthBids.map(b => b.usd), ...depthAsks.map(a => a.usd), 1);
-      depthBids.forEach(b => { const pr = b.price + eo; if (pr < minP || pr > maxP) return; const bw = Math.max(6, (b.usd / maxUsd) * (plotW * 0.20)); ctx.fillStyle = 'rgba(249,115,22,0.25)'; ctx.fillRect(W - PAD_R - bw, toY(pr) - 2, bw, 4); });
-      depthAsks.forEach(a => { const pr = a.price + eo; if (pr < minP || pr > maxP) return; const aw = Math.max(6, (a.usd / maxUsd) * (plotW * 0.20)); ctx.fillStyle = 'rgba(250,204,21,0.25)'; ctx.fillRect(W - PAD_R - aw, toY(pr) - 2, aw, 4); });
+      const maxUsd = Math.max(...depthBids.map(b=>b.usd), ...depthAsks.map(a=>a.usd), 1);
+      depthBids.forEach(b => { const pr = b.price+eo; if (pr<minP||pr>maxP) return; const bw = Math.max(6,(b.usd/maxUsd)*(plotW*0.20)); ctx.fillStyle='rgba(249,115,22,0.28)'; ctx.fillRect(W-PAD_R-bw, toY(pr)-2, bw, 4); });
+      depthAsks.forEach(a => { const pr = a.price+eo; if (pr<minP||pr>maxP) return; const aw = Math.max(6,(a.usd/maxUsd)*(plotW*0.20)); ctx.fillStyle='rgba(250,204,21,0.28)'; ctx.fillRect(W-PAD_R-aw, toY(pr)-2, aw, 4); });
     }
 
     if (OPTS.levels) {
       KEY_LEVELS.forEach(lvl => {
         if (lvl.isSpot || lvl.price < minP || lvl.price > maxP) return;
         const y = toY(lvl.price);
-        ctx.save(); ctx.setLineDash(lvl.dash); ctx.strokeStyle = lvl.color; ctx.lineWidth = 0.95; ctx.globalAlpha = 0.72;
+        ctx.save(); ctx.setLineDash(lvl.dash); ctx.strokeStyle = lvl.color; ctx.lineWidth = 0.95; ctx.globalAlpha = 0.78;
         ctx.beginPath(); ctx.moveTo(PAD_L, y); ctx.lineTo(W - PAD_R, y); ctx.stroke(); ctx.restore();
-        rightLabels.push({ text: `${lvl.short} $${lvl.price.toFixed(1)}`, idealY: y, bg: 'rgba(0,0,0,0.90)', border: lvl.color, col: lvl.color, h: 14 });
+        rightLabels.push({ text: `${lvl.short} $${lvl.price.toFixed(1)}`, idealY: y, bg: 'rgba(0,0,0,0.92)', border: lvl.color, col: lvl.color, h: 14 });
       });
     }
 
     if (OPTS.vwap && candles.length > 1) {
-      ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.45; ctx.globalAlpha = 0.88; ctx.beginPath();
-      candles.forEach((c, i) => { const x = toXGlobal(visStart + i), y = toY(c.dvwap); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke(); ctx.restore();
+      ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.45; ctx.beginPath();
+      candles.forEach((c, i) => { const x = toXGlobal(visStart+i), y = toY(c.dvwap); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
     if (OPTS.sma200 && candles.length > 1) {
-      ctx.save(); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.85; ctx.globalAlpha = 0.92; ctx.beginPath(); let started = false;
-      candles.forEach((c, i) => { if (c.sma200 === null) return; const x = toXGlobal(visStart + i), y = toY(c.sma200); if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y); });
+      ctx.save(); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.85; ctx.beginPath(); let started = false;
+      candles.forEach((c, i) => { if (c.sma200===null) return; const x=toXGlobal(visStart+i), y=toY(c.sma200); if (!started) { ctx.moveTo(x,y); started=true; } else ctx.lineTo(x,y); });
       if (started) ctx.stroke(); ctx.restore();
     }
     if (OPTS.ema && candles.length > 1) {
       ctx.save(); ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 1.25; ctx.beginPath();
-      candles.forEach((c, i) => { const x = toXGlobal(visStart + i), y = toY(c.ema9); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke(); ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.25; ctx.beginPath();
-      candles.forEach((c, i) => { const x = toXGlobal(visStart + i), y = toY(c.ema21); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke(); ctx.restore();
+      candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema9); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke();
+      ctx.strokeStyle = '#fbbf24'; ctx.beginPath();
+      candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
 
     // CANDLESTICKS
-    let bodyW = Math.max(3, Math.min(11, Math.floor(stepX * 0.62)));
-    if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
+    let bodyW = Math.max(3, Math.min(11, Math.floor(stepX * 0.62))); if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
     candles.forEach((c, i) => {
       const xInt = Math.floor(toXGlobal(visStart + i)), cx = xInt + 0.5, yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
@@ -1671,93 +1316,88 @@
       plottedCandles.push({ cx, halfW: Math.max(3, stepX * 0.5), candle: c });
     });
 
-    // LIVE BUYER / SELLER PULSE ON EACH CANDLE
+    // LIVE BUYER / SELLER PULSE
     if (liveFlowPulse) {
       const nowMs = Date.now();
       candles.forEach((c, i) => {
-        const p = candleFlowPulse.get(c.time);
-        const isLiveBar = (i === candles.length - 1);
+        const p = candleFlowPulse.get(c.time), isLiveBar = (i === candles.length - 1);
         const showSide = (p && nowMs < p.until) ? p.side : (isLiveBar && Math.abs(c.delta) > 0.05 ? (c.delta >= 0 ? 'BUY' : 'SELL') : null);
         if (!showSide) return;
-
-        const xInt = Math.floor(toXGlobal(visStart + i));
-        const cx = xInt + 0.5;
-        const yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
+        const xInt = Math.floor(toXGlobal(visStart + i)), cx = xInt + 0.5, yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
         const activeFlash = p && nowMs < p.until;
-        const alpha = activeFlash ? Math.min(1, 0.45 + (p.until - nowMs) / 2400) : 0.72;
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
+        ctx.save(); ctx.globalAlpha = activeFlash ? Math.min(1, 0.5 + (p.until - nowMs) / 2400) : 0.78;
         if (showSide === 'BUY') {
-          ctx.strokeStyle = '#00ff66';
-          ctx.lineWidth = activeFlash ? 1.8 : 1;
-          ctx.strokeRect(xInt - halfBody - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(2, Math.abs(yC - yO)) + 2);
-          ctx.fillStyle = '#00ff66';
-          ctx.beginPath(); ctx.moveTo(cx, yL + 3); ctx.lineTo(cx - 3.5, yL + 9); ctx.lineTo(cx + 3.5, yL + 9); ctx.closePath(); ctx.fill();
-          if (activeFlash && p.burst >= 25000) { ctx.font = 'bold 8px Consolas, monospace'; ctx.textAlign = 'center'; ctx.fillText('B', cx, yL + 18); }
+          ctx.strokeStyle = '#00ff66'; ctx.lineWidth = 1.6; ctx.strokeRect(xInt - halfBody - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(2, Math.abs(yC - yO)) + 2);
+          ctx.fillStyle = '#00ff66'; ctx.beginPath(); ctx.moveTo(cx, yL + 3); ctx.lineTo(cx - 3.5, yL + 9); ctx.lineTo(cx + 3.5, yL + 9); ctx.closePath(); ctx.fill();
         } else {
-          ctx.strokeStyle = '#ff2a2a';
-          ctx.lineWidth = activeFlash ? 1.8 : 1;
-          ctx.strokeRect(xInt - halfBody - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(2, Math.abs(yC - yO)) + 2);
-          ctx.fillStyle = '#ff2a2a';
-          ctx.beginPath(); ctx.moveTo(cx, yH - 3); ctx.lineTo(cx - 3.5, yH - 9); ctx.lineTo(cx + 3.5, yH - 9); ctx.closePath(); ctx.fill();
-          if (activeFlash && p.burst >= 25000) { ctx.font = 'bold 8px Consolas, monospace'; ctx.textAlign = 'center'; ctx.fillText('S', cx, yH - 12); }
+          ctx.strokeStyle = '#ff2a2a'; ctx.lineWidth = 1.6; ctx.strokeRect(xInt - halfBody - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(2, Math.abs(yC - yO)) + 2);
+          ctx.fillStyle = '#ff2a2a'; ctx.beginPath(); ctx.moveTo(cx, yH - 3); ctx.lineTo(cx - 3.5, yH - 9); ctx.lineTo(cx + 3.5, yH - 9); ctx.closePath(); ctx.fill();
         }
         ctx.restore();
       });
     }
 
+    // ✅ BRIGHT LEFT VOLUME + DELTA ZONES (DRAWN ON TOP SO IT IS ALWAYS CLEARLY VISIBLE)
+    if (OPTS.otlZone) {
+      const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
+      const minPrem = Number(document.getElementById('minPrem').value) || 0;
+      const ff = document.getElementById('flowFilter').value;
+      const bins = {};
+      rawTrades.forEach(t => {
+        const prem = Number(t.premium) || 0, pr = futuresToSpot(parseFloat(t.underlying_price));
+        if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
+        const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
+        const key = Math.floor(pr / binSize) * binSize;
+        if (!bins[key]) bins[key] = { price: key, buy: 0, sell: 0, hedge: 0, total: 0 };
+        if (grp === 'BUY') bins[key].buy += prem; else if (grp === 'SELL') bins[key].sell += prem; else bins[key].hedge += prem;
+        bins[key].total += prem;
+      });
+      const binList = Object.values(bins), maxTotal = Math.max(...binList.map(b => b.total), 1), maxBarW = Math.min(145, plotW * 0.14);
+      binList.forEach(b => {
+        const yTop = toY(b.price + binSize) + 1, yBot = toY(b.price) - 1, h = Math.max(4, yBot - yTop);
+        let xCur = PAD_L;
+        const wB = (b.buy / maxTotal) * maxBarW, wS = (b.sell / maxTotal) * maxBarW, wH = (b.hedge / maxTotal) * maxBarW;
+        if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.72)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
+        if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.72)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
+        if (wH > 0.5) { ctx.fillStyle = 'rgba(255,153,0,0.78)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
+        if (h >= 9 && b.total >= maxTotal * 0.25) {
+          ctx.font = 'bold 8.5px Consolas, monospace'; ctx.fillStyle = '#f8fafc';
+          ctx.fillText(`${fmtCompactK(b.total)}`, xCur + 3, yTop + h / 2 + 3);
+        }
+      });
+    }
+
     if (curY !== null) {
-      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(PAD_L, Math.round(curY) + 0.5); ctx.lineTo(W - PAD_R, Math.round(curY) + 0.5); ctx.stroke(); ctx.restore();
-      const dCol = latest.delta >= 0 ? '#4ade80' : '#f87171', dBg = latest.delta >= 0 ? 'rgba(6,28,16,0.92)' : 'rgba(34,8,10,0.92)';
+      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.beginPath(); ctx.moveTo(PAD_L, Math.round(curY) + 0.5); ctx.lineTo(W - PAD_R, Math.round(curY) + 0.5); ctx.stroke(); ctx.restore();
+      const dCol = latest.delta >= 0 ? '#4ade80' : '#f87171', dBg = latest.delta >= 0 ? 'rgba(6,28,16,0.94)' : 'rgba(34,8,10,0.94)';
       drawPill(ctx, `BAR Δ ${latest.delta >= 0 ? '+' : ''}${latest.delta.toFixed(2)} | V ${latest.vol.toFixed(2)}`, PAD_L + 4, Math.max(PAD_T + 10, Math.min(PAD_T + mainH - 10, curY)), dBg, dCol, dCol, 'left', 5, 14);
     }
 
-    const laidOut = layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16);
-    laidOut.forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
+    layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // OTL BUBBLES + AMOUNT & BUY/SELL/HEDGE LABELS (Mapped to Spot Eq.)
+    // OTL BUBBLES (Spot Eq.)
     if (OPTS.otl && candles.length > 0) {
       const barMs = TF_MS[currentTF] || 60000, firstT = getCandleAt(pack, 0).time;
       const wStart = firstT + leftBarIdx * barMs, wEnd = firstT + (rightBarIdx + 1) * barMs;
       const ff = document.getElementById('flowFilter').value, minPrem = Number(document.getElementById('minPrem').value) || 0;
-      const list = rawTrades.filter(t => {
-        const ts = new Date(t.timestamp).getTime();
-        const pr = futuresToSpot(parseFloat(t.underlying_price));
+      rawTrades.filter(t => {
+        const ts = new Date(t.timestamp).getTime(), pr = futuresToSpot(parseFloat(t.underlying_price));
         return (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem && !isNaN(ts) && ts >= wStart && ts <= wEnd && !isNaN(pr) && pr >= minP && pr <= maxP;
-      }).sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0));
-
-      list.forEach(t => {
-        const ts = new Date(t.timestamp).getTime();
-        const futPr = parseFloat(t.underlying_price);
-        const pr = futuresToSpot(futPr);
-        const prem = Number(t.premium) || 0;
+      }).sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach(t => {
+        const ts = new Date(t.timestamp).getTime(), futPr = parseFloat(t.underlying_price), pr = futuresToSpot(futPr), prem = Number(t.premium) || 0;
         const gIdx = Math.round((ts - firstT) / barMs);
         const x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
         const y = toY(pr), r = splashRadius(prem), c = classify(t);
 
-        ctx.save();
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 400000 ? 0.92 : 0.80; ctx.fill();
         ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
-
-        const amtTxt = fmtCompactK(prem);
-        const sideTxt = c.group;
-        ctx.font = 'bold 8.5px Consolas, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#05080f';
-        if (r >= 13) {
-          ctx.fillText(amtTxt, x, y - 1);
-          ctx.font = 'bold 7.5px Consolas, monospace';
-          ctx.fillText(sideTxt, x, y + 8);
-        } else {
-          ctx.fillText(amtTxt, x, y + 3);
-        }
-
-        const tag = `${amtTxt} ${sideTxt}`;
-        drawPill(ctx, tag, x + r + 4, y, 'rgba(5,8,15,0.88)', c.ring, c.textCol, 'left', 4, 13);
+        const amtTxt = fmtCompactK(prem), sideTxt = c.group;
+        ctx.font = 'bold 8.5px Consolas, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#05080f';
+        if (r >= 13) { ctx.fillText(amtTxt, x, y - 1); ctx.font = 'bold 7.5px Consolas, monospace'; ctx.fillText(sideTxt, x, y + 8); }
+        else ctx.fillText(amtTxt, x, y + 3);
+        drawPill(ctx, `${amtTxt} ${sideTxt}`, x + r + 4, y, 'rgba(5,8,15,0.88)', c.ring, c.textCol, 'left', 4, 13);
         ctx.restore();
-
         plottedBubbles.push({ x, y, r, trade: t, spotEq: pr, futPr, group: c.group, code: c.code, col: c.col, textCol: c.textCol });
       });
     }
@@ -1765,23 +1405,20 @@
 
     if (curY !== null) drawPill(ctx, curPrice.toFixed(2), W - PAD_R + 2, curY, '#facc15', '#facc15', '#000000', 'left', 6, 16);
 
-    ctx.strokeStyle = '#262626'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(PAD_L, subTop); ctx.lineTo(W - PAD_R, subTop); ctx.stroke();
+    ctx.strokeStyle = '#262626'; ctx.beginPath(); ctx.moveTo(PAD_L, subTop); ctx.lineTo(W - PAD_R, subTop); ctx.stroke();
     ctx.fillStyle = '#9ca3af'; ctx.font = 'bold 9px Consolas, monospace'; ctx.fillText('VOLUME × DELTA', PAD_L + 4, subTop + 12);
-
     if (candles.length > 0) {
-      const maxVol = Math.max(...candles.map(c => c.vol || 0), 0.1), maxAbsDelta = Math.max(...candles.map(c => Math.abs(c.delta)), 0.05), zeroY = subTop + SUB_H * 0.64;
+      const maxVol = Math.max(...candles.map(c=>c.vol||0), 0.1), maxAbsDelta = Math.max(...candles.map(c=>Math.abs(c.delta)), 0.05), zeroY = subTop + SUB_H * 0.64;
       candles.forEach((c, i) => {
-        const xInt = Math.floor(toXGlobal(visStart + i)), vh = (c.vol / maxVol) * (SUB_H * 0.66), dh = (Math.abs(c.delta) / maxAbsDelta) * (SUB_H * 0.30);
+        const xInt = Math.floor(toXGlobal(visStart+i)), vh = (c.vol/maxVol)*(SUB_H*0.66), dh = (Math.abs(c.delta)/maxAbsDelta)*(SUB_H*0.30);
         ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(xInt - halfBody, subTop + SUB_H - vh, bodyW, vh);
-        const dw = Math.max(1, bodyW - 2), dxBar = xInt - Math.floor(dw / 2);
-        ctx.fillStyle = c.delta >= 0 ? '#00e600' : '#ff1a1a'; ctx.fillRect(dxBar, c.delta >= 0 ? zeroY - dh : zeroY, dw, dh);
+        const dw = Math.max(1, bodyW - 2); ctx.fillStyle = c.delta >= 0 ? '#00e600' : '#ff1a1a';
+        ctx.fillRect(xInt - Math.floor(dw/2), c.delta >= 0 ? zeroY - dh : zeroY, dw, dh);
       });
     }
-
-    ctx.strokeStyle = '#333333'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(W - PAD_R, 0); ctx.lineTo(W - PAD_R, H); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(PAD_L, subTop + SUB_H); ctx.lineTo(W - PAD_R, subTop + SUB_H); ctx.stroke();
-
+    ctx.strokeStyle = '#333333';
+    ctx.beginPath(); ctx.moveTo(W-PAD_R, 0); ctx.lineTo(W-PAD_R, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(PAD_L, subTop+SUB_H); ctx.lineTo(W-PAD_R, subTop+SUB_H); ctx.stroke();
     ctx.fillStyle = '#facc15'; ctx.font = 'bold 10px Consolas, monospace';
     const barMsAxis = TF_MS[currentTF] || 60000;
     for (let i = 0; i <= 6; i++) {
@@ -1793,27 +1430,19 @@
 
   const cv = document.getElementById('chartCanvas'), tt = document.getElementById('tt');
   cv.addEventListener('mousedown', e => {
-    const rect = cv.getBoundingClientRect();
-    dragStartX = e.clientX; dragStartY = e.clientY; dragMoved = false; tt.style.display = 'none';
+    const rect = cv.getBoundingClientRect(); dragStartX = e.clientX; dragStartY = e.clientY; dragMoved = false; tt.style.display = 'none';
     if (e.clientX - rect.left >= rect.width - PAD_R) { isScalingPrice = true; dragStartPriceZoom = priceZoom; cv.classList.add('ns-resize'); }
     else { isDragging = true; dragStartOffset = viewOffset; dragStartPricePan = pricePan; cv.classList.add('dragging'); }
   });
   window.addEventListener('mousemove', e => {
-    const rect = cv.getBoundingClientRect(), mainH = Math.max(100, rect.height - PAD_T - PAD_B - SUB_H - GAP_H);
-    const dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
-    if (isScalingPrice) { if (Math.abs(dy) > 3) { priceZoom = Math.max(0.2, Math.min(8.0, dragStartPriceZoom * Math.exp(dy * 0.006))); scheduleDraw(); } return; }
-    if (isDragging) {
-      if (!dragMoved && Math.hypot(dx, dy) < 4) return;
-      dragMoved = true;
-      viewOffset = dragStartOffset + Math.round(dx / (Math.max(100, rect.width - PAD_L - PAD_R) / Math.max(MIN_VIEW_COUNT, viewCount)));
-      if (e.shiftKey) pricePan = dragStartPricePan + dy * ((lastBaseSpan * priceZoom) / mainH);
-      scheduleDraw();
-    }
+    const rect = cv.getBoundingClientRect(), mainH = Math.max(100, rect.height - PAD_T - PAD_B - SUB_H - GAP_H), dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
+    if (isScalingPrice) { if (Math.abs(dy) > 3) { priceZoom = Math.max(0.2, Math.min(8, dragStartPriceZoom * Math.exp(dy * 0.006))); scheduleDraw(); } return; }
+    if (isDragging) { if (!dragMoved && Math.hypot(dx, dy) < 4) return; dragMoved = true; viewOffset = dragStartOffset + Math.round(dx / (Math.max(100, rect.width - PAD_L - PAD_R) / Math.max(MIN_VIEW_COUNT, viewCount))); if (e.shiftKey) pricePan = dragStartPricePan + dy * ((lastBaseSpan * priceZoom) / mainH); scheduleDraw(); }
   });
   window.addEventListener('mouseup', () => { isDragging = false; isScalingPrice = false; dragMoved = false; cv.classList.remove('dragging', 'ns-resize'); });
   cv.addEventListener('wheel', e => {
     e.preventDefault(); const rect = cv.getBoundingClientRect();
-    if (e.clientX - rect.left >= rect.width - PAD_R) priceZoom = Math.max(0.2, Math.min(8.0, priceZoom * (e.deltaY > 0 ? 1.12 : 0.89)));
+    if (e.clientX - rect.left >= rect.width - PAD_R) priceZoom = Math.max(0.2, Math.min(8, priceZoom * (e.deltaY > 0 ? 1.12 : 0.89)));
     else viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxViewCount(), viewCount + (e.deltaY > 0 ? 12 : -12)));
     scheduleDraw();
   }, { passive: false });
@@ -1825,127 +1454,46 @@
     if (isDragging || isScalingPrice || mouseX >= rect.width - PAD_R) { tt.style.display = 'none'; return; }
     const hit = [...plottedBubbles].reverse().find(b => Math.hypot(mouseX - b.x, mouseY - b.y) <= b.r + 5);
     if (hit) {
-      const t = hit.trade; tt.style.display = 'block';
-      tt.style.left = Math.min(window.innerWidth - 240, e.clientX + 14) + 'px';
-      tt.style.top = Math.min(window.innerHeight - 130, e.clientY + 14) + 'px';
-      const tsMs = new Date(t.timestamp).getTime(), tsTxt = isNaN(tsMs) ? (t.timestamp || '') : formatBDDateTime(tsMs);
-      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol || 'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium) || 0)}</b> · Lots: <b>${t.size || '-'}</b><br>Strike: <b>$${parseFloat(t.strike || 0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b> (GC: $${hit.futPr.toFixed(2)})<br>${tsTxt}`;
+      const t = hit.trade; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-240, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-130, e.clientY+14)+'px';
+      const tsMs = new Date(t.timestamp).getTime(), tsTxt = isNaN(tsMs) ? (t.timestamp||'') : formatBDDateTime(tsMs);
+      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b> (GC: $${hit.futPr.toFixed(2)})<br>${tsTxt}`;
       return;
     }
     const ch = plottedCandles.find(p => Math.abs(mouseX - p.cx) <= p.halfW);
     if (ch) {
-      const c = ch.candle; tt.style.display = 'block';
-      tt.style.left = Math.min(window.innerWidth - 220, e.clientX + 14) + 'px';
-      tt.style.top = Math.min(window.innerHeight - 120, e.clientY + 14) + 'px';
-      tt.innerHTML = `<b>${formatBDTime(c.time, false)} BDT</b><br>O: $${c.open.toFixed(2)} · H: $${c.high.toFixed(2)}<br>L: $${c.low.toFixed(2)} · C: $${c.close.toFixed(2)}<br><span style="color:#00e600">Buy: ${c.buyVol.toFixed(2)}</span> · <span style="color:#ff4d4d">Sell: ${c.sellVol.toFixed(2)}</span><br><b style="color:${c.delta >= 0 ? '#00e600' : '#ff4d4d'}">Delta: ${c.delta >= 0 ? '+' : ''}${c.delta.toFixed(2)}</b>`;
+      const c = ch.candle; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-220, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-120, e.clientY+14)+'px';
+      tt.innerHTML = `<b>${formatBDTime(c.time, false)} BDT</b><br>O: $${c.open.toFixed(2)} · H: $${c.high.toFixed(2)}<br>L: $${c.low.toFixed(2)} · C: $${c.close.toFixed(2)}<br><span style="color:#00e600">Buy: ${c.buyVol.toFixed(2)}</span> · <span style="color:#ff4d4d">Sell: ${c.sellVol.toFixed(2)}</span><br><b style="color:${c.delta>=0?'#00e600':'#ff4d4d'}">Delta: ${c.delta>=0?'+':''}${c.delta.toFixed(2)}</b>`;
       return;
     }
     tt.style.display = 'none';
   });
-  cv.addEventListener('mouseleave', () => { mouseX = null; mouseY = null; if (!isScalingPrice) cv.classList.remove('ns-resize'); tt.style.display = 'none'; scheduleDraw(); });
+  cv.addEventListener('mouseleave', () => { mouseX = null; mouseY = null; tt.style.display = 'none'; scheduleDraw(); });
 
   function buildTelegramCaption(side) {
-    const now = Date.now();
-    const spot = document.getElementById('kpiSpot').textContent;
-    const cme = document.getElementById('kpiCme').textContent;
-    const flow = document.getElementById('kpiFlow').textContent;
-    const flowSub = document.getElementById('kpiFlowSub').textContent;
-    const gex = document.getElementById('gexPill').textContent;
-    const walls = document.getElementById('qWalls').textContent;
-    const vwap = document.getElementById('qVwapDist').textContent;
-    const ntm = document.getElementById('qNtmSplit').textContent;
-    const gate = document.getElementById('gateTitle').textContent;
-    const entry = document.getElementById('entry').value.trim();
-    const sl = document.getElementById('sl').value.trim();
-    const tp1 = document.getElementById('tp1').value.trim();
-    const tp2 = document.getElementById('tp2').value.trim();
-    const note = document.getElementById('note').value.trim();
-
-    let lines = [
-      `📊 XAU/USD ${currentTF.toUpperCase()} — ${side === 'UPDATE' ? 'MARKET UPDATE' : side + ' SIGNAL'}`,
-      `━━━━━━━━━━━━━━━━━━`,
-      `• Spot Gold: ${spot} | CME: ${cme}`,
-      `• Gamma Flip (Spot): $${futuresToSpot(dynamicFlip).toFixed(2)} | Regime: ${gex}`,
-      `• Walls (${activeContract}): ${walls}`,
-      `• D-VWAP: ${vwap}`,
-      `• OTL Flow: ${flow} (${flowSub})`,
-      `• NTM (±$45): ${ntm}`,
-      `• ${gate}`
-    ];
-    if (side !== 'UPDATE') {
-      lines.push(`━━━━━━━━━━━━━━━━━━`);
-      if (entry) lines.push(`🎯 Entry: ${entry}`);
-      if (sl) lines.push(`🛑 SL: ${sl}`);
-      if (tp1) lines.push(`✅ TP1: ${tp1}`);
-      if (tp2) lines.push(`✅ TP2: ${tp2}`);
-    }
+    const now = Date.now(), spot = document.getElementById('kpiSpot').textContent, cme = document.getElementById('kpiCme').textContent;
+    const entry = document.getElementById('entry').value.trim(), sl = document.getElementById('sl').value.trim(), tp1 = document.getElementById('tp1').value.trim(), tp2 = document.getElementById('tp2').value.trim(), note = document.getElementById('note').value.trim();
+    let lines = [`📊 XAU/USD ${currentTF.toUpperCase()} — ${side==='UPDATE'?'MARKET UPDATE':side+' SIGNAL'}`, `━━━━━━━━━━━━━━━━━━`, `• Spot: ${spot} | CME: ${cme}`, `• Gamma Flip (Spot): $${futuresToSpot(dynamicFlip).toFixed(2)}`, `• Walls (${activeContract}): ${document.getElementById('qWalls').textContent}`, `• ${document.getElementById('gateTitle').textContent}`];
+    if (side !== 'UPDATE') { lines.push(`━━━━━━━━━━━━━━━━━━`); if (entry) lines.push(`🎯 Entry: ${entry}`); if (sl) lines.push(`🛑 SL: ${sl}`); if (tp1) lines.push(`✅ TP1: ${tp1}`); if (tp2) lines.push(`✅ TP2: ${tp2}`); }
     if (note) lines.push(`📝 Note: ${note}`);
     lines.push(`⏰ BD: ${formatBDTime(now, true)} | MT4: ${formatMT4Time(now, true)}`);
     return lines.join('\n');
   }
 
   async function sendSig(side) {
-    const st = document.getElementById('sigStatus');
-    st.textContent = '📸 Capturing chart & sending to @GoldFXZbot...';
-    let chartImage = null;
-    try {
-      chartImage = document.getElementById('chartCanvas').toDataURL('image/png');
-    } catch (e) {
-      st.textContent = '❌ Chart capture error: ' + e.message;
-      return;
-    }
-    if (!chartImage || !chartImage.startsWith('data:image/png')) {
-      st.textContent = '❌ Chart image empty!';
-      return;
-    }
+    const st = document.getElementById('sigStatus'); st.textContent = '📸 Capturing chart & sending to @GoldFXZbot...';
+    let chartImage = null; try { chartImage = document.getElementById('chartCanvas').toDataURL('image/png'); } catch (e) { st.textContent = '❌ Chart error: ' + e.message; return; }
     const detailsText = buildTelegramCaption(side);
     try {
-      const r = await fetchWithTimeout('/api/send-signal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          side,
-          entry: document.getElementById('entry').value.trim(),
-          sl: document.getElementById('sl').value.trim(),
-          tp1: document.getElementById('tp1').value.trim(),
-          tp2: document.getElementById('tp2').value.trim(),
-          note: detailsText,
-          caption: detailsText,
-          chart_image: chartImage,
-          timeframe: currentTF,
-          contract: activeContract
-        })
-      }, 20000);
-      const d = await r.json();
-      st.textContent = d.ok ? '✅ Chart ছবি ও সব ডিটেইলস @GoldFXZbot-এ পাঠানো হয়েছে!' : '❌ ' + (d.error || d.description);
-    } catch (e) {
-      st.textContent = '❌ Network error: ' + e.message;
-    }
+      const r = await fetchWithTimeout('/api/send-signal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ side, entry: document.getElementById('entry').value.trim(), sl: document.getElementById('sl').value.trim(), tp1: document.getElementById('tp1').value.trim(), tp2: document.getElementById('tp2').value.trim(), note: detailsText, caption: detailsText, chart_image: chartImage, timeframe: currentTF, contract: activeContract }) }, 20000);
+      const d = await r.json(); st.textContent = d.ok ? '✅ Chart ছবি ও ডিটেইলস @GoldFXZbot-এ পাঠানো হয়েছে!' : '❌ ' + (d.error || d.description);
+    } catch (e) { st.textContent = '❌ Network error: ' + e.message; }
   }
 
   document.getElementById('manualOffsetInput').value = manualOffset;
-  syncToggleUI();
-  renderLadder();
-  tickClock();
-  loadKlines();
-  connectTradeWS();
-  updateSpotOffset();
-  loadOTL();
-  loadCME();
-  loadDepth();
-  loadContracts();
-  loadSnapshots();
-  loadQuantExtra();
-  setInterval(tickClock, 1000);
-  setInterval(updateSpotOffset, 4000);
-  setInterval(loadOTL, 5000);
-  setInterval(loadSnapshots, 15000);
-  setInterval(loadQuantExtra, 10000);
-  setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000);
-  setInterval(() => loadContractProfile(activeContract), 30000);
-  setInterval(loadCME, 60000);
-  setInterval(loadDepth, 3000);
-  setInterval(() => { if (liveFlowPulse && candleFlowPulse.size) scheduleDraw(); }, 300);
+  syncToggleUI(); renderLadder(); tickClock(); loadKlines(); connectTradeWS(); updateSpotOffset(); loadOTL(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
+  setInterval(tickClock, 1000); setInterval(updateSpotOffset, 4000); setInterval(loadOTL, 5000); setInterval(loadSnapshots, 15000); setInterval(loadQuantExtra, 10000);
+  setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000); setInterval(() => loadContractProfile(activeContract), 30000);
+  setInterval(loadCME, 60000); setInterval(loadDepth, 3000); setInterval(() => { if (liveFlowPulse && candleFlowPulse.size) scheduleDraw(); }, 300);
   window.addEventListener('resize', scheduleDraw);
 </script>
 </body>
