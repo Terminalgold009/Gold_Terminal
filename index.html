@@ -78,7 +78,6 @@
   .sent-bull { background: #22c55e; transition: width 0.4s; }
   .sent-bear { background: #ef4444; transition: width 0.4s; }
 
-  /* GATE BANNER */
   .gate-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     padding: 7px 12px; border-radius: 7px; margin-bottom: 8px;
@@ -90,10 +89,7 @@
   .gate-badge { font-weight: 900; letter-spacing: 0.4px; }
   .gate-detail { font-size: 10px; color: #cbd5e1; }
 
-  /* AUTO BUY / SELL TRADE PLAN STRIP */
-  .plan-row {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;
-  }
+  .plan-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
   @media (max-width: 900px) { .plan-row { grid-template-columns: 1fr; } }
   .plan-card {
     padding: 8px 12px; border-radius: 7px; font-size: 10.5px; line-height: 1.5;
@@ -299,7 +295,6 @@
       <span class="gate-detail" id="gateDetail">Syncing D-VWAP, NTM (±$45) flow, GEX &amp; 15m/30m momentum...</span>
     </div>
 
-    <!-- EXACT BUY / SELL ENTRY PLAN -->
     <div class="plan-row mono">
       <div class="plan-card plan-buy" id="planBuyCard">
         <span class="plan-tag">▲ BUY ZONE (SUPPORT)</span>
@@ -696,6 +691,10 @@
     if (abs >= 1e3) return Math.round(abs / 1e3) + 'K';
     return Math.round(abs) + '';
   }
+  function fmtSignedCompactK(v) {
+    if (Math.abs(v) < 1000) return '0';
+    return (v > 0 ? '+' : '-') + fmtCompactK(v);
+  }
   function fmtSignedP(v) { return (v >= 0 ? '+' : '') + fmtP(v); }
   function toggleBot() { const d = document.getElementById('botDrawer'); d.style.display = d.style.display === 'block' ? 'none' : 'block'; }
   function tickClock() { const now = Date.now(); document.getElementById('clock').textContent = `BD ${formatBDTime(now, true)} | MT4 ${formatMT4Time(now, true)}`; }
@@ -894,7 +893,6 @@
     }
     const gexTxt = document.getElementById('gexPill').textContent, isShortGamma = gexTxt === 'SHORT GAMMA';
     const cwTxt = `$${futuresToSpot(callWallPrice).toFixed(0)}`, pwTxt = `$${futuresToSpot(putWallPrice).toFixed(0)}`;
-    const magTxt = latestSnapshot && latestSnapshot.poc ? `$${futuresToSpot(Number(latestSnapshot.poc)).toFixed(0)}` : pwTxt;
     const planTxt = isShortGamma ? `Plan: Short Gamma — Fade near CW ${cwTxt} | Buy dips near PW ${pwTxt}` : (gexTxt === 'LONG GAMMA' ? `Plan: Long Gamma — Buy dips near PW ${pwTxt} | Fade CW ${cwTxt}` : '');
     const gateBar = document.getElementById('gateBar'), gateTitle = document.getElementById('gateTitle'), gateDetail = document.getElementById('gateDetail');
     const momDir = (mom15 >= 0 && mom30 >= 0) ? 'BULL' : ((mom15 < 0 && mom30 < 0) ? 'BEAR' : 'MIXED');
@@ -1200,9 +1198,9 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // VOLUME PROFILE (Sessions / Visible)
+    // ✅ FIXED: SESSION VOLUME PROFILES STAY LOCKED AT THEIR TRUE START POSITION (NEVER CLAMPED TO PAD_L)
     if (OPTS.profile && totalLen > 0) {
-      const vpType = document.getElementById('vpType').value, vpPlace = document.getElementById('vpPlace').value;
+      const vpType = document.getElementById('vpType').value;
       const vpRowNum = parseInt(document.getElementById('vpRows').value, 10) || 70;
       const vpScope = document.getElementById('vpScope').value || 'sessions';
       if (vpScope === 'sessions') {
@@ -1222,6 +1220,11 @@
         });
         Object.values(groups).forEach(g => {
           if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 3) return;
+          const xStart = toXGlobal(g.startIdx);
+          const xEnd = toXGlobal(g.endIdx);
+          const trueSessW = Math.max(24, xEnd - xStart);
+          const maxBarW = Math.min(180, trueSessW * 0.58);
+
           const lo = Math.min(...g.candles.map(c=>c.low)), hi = Math.max(...g.candles.map(c=>c.high));
           const rowsCount = Math.min(60, Math.max(28, vpRowNum)), step = Math.max(0.4, hi-lo) / rowsCount;
           const rows = Array.from({ length: rowsCount }, (_, i) => ({ idx: i, pMid: lo + (i + 0.5) * step, vol: 0, buyVol: 0, sellVol: 0 }));
@@ -1236,7 +1239,7 @@
           while (vaSum < totalVol * 0.70 && (lowIdx > 0 || highIdx < rowsCount - 1)) {
             if ((highIdx<rowsCount-1?rows[highIdx+1].vol:-1) >= (lowIdx>0?rows[lowIdx-1].vol:-1)) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
           }
-          const xStart = Math.max(PAD_L, toXGlobal(g.startIdx)), xEnd = Math.min(W - PAD_R, toXGlobal(g.endIdx)), maxBarW = Math.min(180, Math.max(24, xEnd - xStart) * 0.58);
+
           ctx.save();
           ctx.strokeStyle = g.def.anchor; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(xStart, PAD_T); ctx.lineTo(xStart, PAD_T + mainH); ctx.stroke();
           ctx.fillStyle = g.def.anchor; ctx.globalAlpha = 0.03; ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
@@ -1262,7 +1265,7 @@
       }
     }
 
-    // CLEAR BUY / SELL ENTRY ZONES BANDS ON CHART
+    // CLEAR BUY / SELL ENTRY ZONE BANDS ON CHART
     const pwSpot = futuresToSpot(putWallPrice), cwSpot = futuresToSpot(callWallPrice);
     if (pwSpot >= minP && pwSpot <= maxP) {
       ctx.fillStyle = 'rgba(34,197,94,0.08)';
@@ -1337,7 +1340,7 @@
       });
     }
 
-    // ✅ BRIGHT LEFT VOLUME + DELTA ZONES (DRAWN ON TOP SO IT IS ALWAYS CLEARLY VISIBLE)
+    // ✅ BRIGHT LEFT VOLUME + DELTA ZONES WITH EXPLICIT (+K / -M) DELTA
     if (OPTS.otlZone) {
       const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
@@ -1357,12 +1360,20 @@
         const yTop = toY(b.price + binSize) + 1, yBot = toY(b.price) - 1, h = Math.max(4, yBot - yTop);
         let xCur = PAD_L;
         const wB = (b.buy / maxTotal) * maxBarW, wS = (b.sell / maxTotal) * maxBarW, wH = (b.hedge / maxTotal) * maxBarW;
-        if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.72)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
-        if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.72)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
-        if (wH > 0.5) { ctx.fillStyle = 'rgba(255,153,0,0.78)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
-        if (h >= 9 && b.total >= maxTotal * 0.25) {
-          ctx.font = 'bold 8.5px Consolas, monospace'; ctx.fillStyle = '#f8fafc';
-          ctx.fillText(`${fmtCompactK(b.total)}`, xCur + 3, yTop + h / 2 + 3);
+        if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.75)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
+        if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.75)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
+        if (wH > 0.5) { ctx.fillStyle = 'rgba(255,153,0,0.80)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
+        if (h >= 9 && b.total >= maxTotal * 0.15) {
+          const delta = b.buy - b.sell;
+          const totTxt = fmtCompactK(b.total);
+          const delTxt = `(${fmtSignedCompactK(delta)})`;
+          ctx.font = 'bold 8.5px Consolas, monospace';
+          const ty = yTop + h / 2 + 3;
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(totTxt, xCur + 3, ty);
+          const twTot = ctx.measureText(totTxt).width;
+          ctx.fillStyle = delta > 0 ? '#4ade80' : (delta < 0 ? '#f87171' : '#fbbf24');
+          ctx.fillText(delTxt, xCur + 6 + twTot, ty);
         }
       });
     }
