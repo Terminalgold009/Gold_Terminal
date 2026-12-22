@@ -220,7 +220,7 @@
   }
 
   .drawer {
-    position: fixed; top: 56px; right: 14px; width: 295px;
+    position: fixed; top: 56px; right: 14px; width: 315px;
     background: #0a101d; border: 1px solid #1e293b; border-radius: 10px;
     padding: 14px; display: none; z-index: 900; box-shadow: 0 14px 36px rgba(0,0,0,0.78);
   }
@@ -233,6 +233,12 @@
   .btn-row { display: flex; gap: 8px; margin-top: 10px; }
   .btn-buy, .btn-sell { flex: 1; padding: 8px; border: none; border-radius: 6px; font-weight: 800; color: #fff; cursor: pointer; }
   .btn-buy { background: #16a34a; } .btn-sell { background: #dc2626; }
+  .btn-snap {
+    width: 100%; margin-top: 8px; padding: 8px; border: 1px solid #0ea5e9;
+    border-radius: 6px; font-weight: 800; color: #38bdf8; background: rgba(14,165,233,0.14);
+    cursor: pointer; font-size: 11px;
+  }
+  .btn-snap:hover { background: rgba(14,165,233,0.24); }
   #sigStatus { font-size: 11px; margin-top: 7px; color: #cbd5e1; }
 </style>
 </head>
@@ -306,7 +312,7 @@
       </div>
       <div class="kpi">
         <div class="kpi-label">Gamma Flip / Avg IV</div>
-        <div class="kpi-val gold mono" id="kpiFlipVal">$3,679.50</div>
+        <div class="kpi-val gold mono" id="kpiFlipVal">$3,613.50</div>
         <div class="kpi-sub mono" id="kpiFlipDist">IV: -- · D-VWAP: --</div>
       </div>
     </div>
@@ -407,7 +413,7 @@
               <option value="SELL">SELL (LP)</option>
               <option value="HEDGE">HEDGE (SP/SC)</option>
             </select>
-            <input type="number" id="minPrem" value="90000" step="50000" style="width:80px" onchange="scheduleDraw()" title="Min OTL Premium $" />
+            <input type="number" id="minPrem" value="150000" step="50000" style="width:86px" onchange="scheduleDraw()" title="Min OTL Premium $" />
           </div>
         </div>
         <div class="legend mono">
@@ -470,15 +476,16 @@
 
   <div class="drawer" id="botDrawer">
     <h4><span>SEND TO @GoldFXZbot</span><span style="cursor:pointer;color:#94a3b8" onclick="toggleBot()">✕</span></h4>
-    <label>Entry Price</label><input id="entry" placeholder="3667 - 3670" />
-    <label>Stop Loss (SL)</label><input id="sl" placeholder="3660" />
-    <label>TP1</label><input id="tp1" placeholder="3680" />
-    <label>TP2 (Optional)</label><input id="tp2" placeholder="3692" />
-    <label>Note (Optional)</label><input id="note" placeholder="Clean setup + VP POC" />
+    <label>Entry Price</label><input id="entry" placeholder="3610 - 3613.5" />
+    <label>Stop Loss (SL)</label><input id="sl" placeholder="3620" />
+    <label>TP1</label><input id="tp1" placeholder="3600" />
+    <label>TP2 (Optional)</label><input id="tp2" placeholder="3585" />
+    <label>Note (Optional)</label><input id="note" placeholder="Short Gamma fade setup" />
     <div class="btn-row">
-      <button class="btn-buy" onclick="sendSig('BUY')">BUY</button>
-      <button class="btn-sell" onclick="sendSig('SELL')">SELL</button>
+      <button class="btn-buy" onclick="sendSig('BUY')">BUY + CHART</button>
+      <button class="btn-sell" onclick="sendSig('SELL')">SELL + CHART</button>
     </div>
+    <button class="btn-snap" onclick="sendSig('UPDATE')">📸 SEND CHART SNAPSHOT + DETAILS</button>
     <div id="sigStatus"></div>
   </div>
 
@@ -552,10 +559,10 @@
     return [];
   }
 
-  // ===== EXTRA QUANT STATE (VANNA / CHARM / TS / PROB) =====
+  // ===== EXTRA QUANT STATE (VANNA / CHARM) =====
   let vannaFlipPrice = null;
-  let vannaMagnetPrice = null;
-  let charmPinPrice = null;
+  let vannaMagnetPrice = 3700.0;
+  let charmPinPrice = 3500.0;
 
   let quantExtraInFlight = false;
   async function loadQuantExtra() {
@@ -569,10 +576,9 @@
         return;
       }
       const fmtVal = (v, pre = '$', dec = 1) => (v !== null && v !== undefined && isFinite(v)) ? `${pre}${Number(v).toFixed(dec)}` : '--';
-
-      vannaFlipPrice = (q.vanna_flip !== null && isFinite(Number(q.vanna_flip))) ? Number(q.vanna_flip) : null;
-      vannaMagnetPrice = (q.vanna_magnet !== null && isFinite(Number(q.vanna_magnet))) ? Number(q.vanna_magnet) : null;
-      charmPinPrice = (q.charm_pin !== null && isFinite(Number(q.charm_pin))) ? Number(q.charm_pin) : null;
+      if (q.vanna_flip !== null && isFinite(Number(q.vanna_flip))) vannaFlipPrice = Number(q.vanna_flip);
+      if (q.vanna_magnet !== null && isFinite(Number(q.vanna_magnet))) vannaMagnetPrice = Number(q.vanna_magnet);
+      if (q.charm_pin !== null && isFinite(Number(q.charm_pin))) charmPinPrice = Number(q.charm_pin);
 
       const vEl = document.getElementById('qcVanna');
       if (vEl) vEl.textContent = `${fmtVal(vannaFlipPrice)} / ${fmtVal(vannaMagnetPrice)}`;
@@ -583,7 +589,6 @@
         vp.textContent = q.vanna_bias || 'SYNCED';
         vp.className = 'qpill ' + (/BULL|UP/i.test(q.vanna_bias) ? 'bull' : (/BEAR|DOWN/i.test(q.vanna_bias) ? 'bear' : ''));
       }
-
       rebuildKeyLevels();
     } catch (e) {
     } finally {
@@ -591,15 +596,15 @@
     }
   }
 
-  let dynamicFlip = 3679.50;
+  let dynamicFlip = 3613.50;
   const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 86, GAP_H = 10;
 
   let currentTF = '1m';
   let activeContract = 'OG3Z6';
   let activeContractsList = [];
   let latestSnapshot = null;
-  let callWallPrice = 3700.0;
-  let putWallPrice = 3700.0;
+  let callWallPrice = 3650.0;
+  let putWallPrice = 3600.0;
 
   let liveSpot = null;
   let lastGoldXauRaw = null;
@@ -659,17 +664,19 @@
   const OPTS = { otlZone: true, profile: true, vwap: true, ema: false, sma200: true, levels: true, liq: true, otl: true };
 
   let KEY_LEVELS = [
-    { label: 'Call Wall', short: 'CW', price: 3700.00, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
-    { label: 'Gamma Flip', short: 'FLIP', price: 3679.50, cls: 'flip', color: '#f43f5e', dash: [] },
-    { label: 'Spot Gold', short: 'SPOT', price: 3655.36, cls: 'spot', color: '#facc15', dash: [3, 3], isSpot: true },
-    { label: 'Put Wall', short: 'PW', price: 3700.00, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] }
+    { label: 'Vanna Magnet', short: 'V-MAG', price: 3700.00, cls: 'vanna', color: '#06b6d4', dash: [3, 3] },
+    { label: 'Call Wall', short: 'CW', price: 3650.00, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
+    { label: 'Gamma Flip', short: 'FLIP', price: 3613.50, cls: 'flip', color: '#f43f5e', dash: [] },
+    { label: 'Spot Gold', short: 'SPOT', price: 3600.00, cls: 'spot', color: '#facc15', dash: [3, 3], isSpot: true },
+    { label: 'Put Wall / Magnet', short: 'PW', price: 3600.00, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
+    { label: 'Charm Pin', short: 'C-PIN', price: 3500.00, cls: 'charm', color: '#fb923c', dash: [5, 3] }
   ];
 
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
 
   function rebuildKeyLevels() {
     const s = latestSnapshot;
-    const spotP = liveSpot || (s ? Number(s.atm_price) : 3650);
+    const spotP = liveSpot || (s ? Number(s.atm_price) : 3600);
     const levels = [
       { label: `Call Wall (${activeContract})`, short: 'CW', price: callWallPrice, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
       { label: `Put Wall (${activeContract})`, short: 'PW', price: putWallPrice, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
@@ -904,7 +911,7 @@
       if (!res.ok || !res.data || !Array.isArray(res.data.strikes)) return;
       const d = res.data;
       let maxCall = -1, maxPut = -1, cw = callWallPrice, pw = putWallPrice;
-      const ref = latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3650);
+      const ref = latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3600);
       for (let i = 0; i < d.strikes.length; i++) {
         const strike = Number(d.strikes[i]);
         if (isNaN(strike) || strike >= 8000 || strike < ref - 1500) continue;
@@ -1027,7 +1034,7 @@
     }
     let ntmBias = 'NEUTRAL', mom15 = 0, mom30 = 0, mom60 = 0, optCvd5 = 0;
     if (rawTrades.length) {
-      const refPrice = cmePrice || (latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3650));
+      const refPrice = cmePrice || (latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3600));
       const nowMs = Date.now();
       let ntmBull = 0, ntmBear = 0, callPrem = 0, putPrem = 0;
       const byCode = { LC: {}, SC: {}, LP: {}, SP: {} };
@@ -1065,7 +1072,7 @@
     }
     const gexTxt = document.getElementById('gexPill').textContent, isShortGamma = gexTxt === 'SHORT GAMMA';
     const cwTxt = `$${callWallPrice.toFixed(0)}`, pwTxt = `$${putWallPrice.toFixed(0)}`;
-    const magTxt = latestSnapshot && latestSnapshot.poc ? `$${Number(latestSnapshot.poc).toFixed(0)}` : cwTxt;
+    const magTxt = latestSnapshot && latestSnapshot.poc ? `$${Number(latestSnapshot.poc).toFixed(0)}` : pwTxt;
     const planTxt = isShortGamma ? `Plan: Short Gamma — Fade rallies near Magnet ${magTxt} / CW ${cwTxt} | Target PW ${pwTxt}` : (gexTxt === 'LONG GAMMA' ? `Plan: Long Gamma — Buy dips near PW ${pwTxt} | Fade Magnet ${magTxt} / CW ${cwTxt}` : '');
     const gateBar = document.getElementById('gateBar'), gateTitle = document.getElementById('gateTitle'), gateDetail = document.getElementById('gateDetail');
     const momDir = (mom15 >= 0 && mom30 >= 0) ? 'BULL' : ((mom15 < 0 && mom30 < 0) ? 'BEAR' : 'MIXED');
@@ -1458,7 +1465,7 @@
     const rightLabels = [], zoneBanners = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // ===== LEFT VOLUME + DELTA PROFILE (OTL + VISIBLE CANDLES FALLBACK) =====
+    // ===== LEFT VOLUME + DELTA PROFILE =====
     if (OPTS.otlZone) {
       const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
@@ -1493,16 +1500,9 @@
           const key = Number(k);
           if (!bins[key]) {
             bins[key] = {
-              price: key,
-              buy: v.buy * scale,
-              sell: v.sell * scale,
-              hedge: 0,
-              total: v.total * scale,
-              delta: (v.buy - v.sell) * scale,
-              rawVol: v.total,
-              rawDelta: v.buy - v.sell,
-              endX: PAD_L,
-              isOtl: false
+              price: key, buy: v.buy * scale, sell: v.sell * scale, hedge: 0,
+              total: v.total * scale, delta: (v.buy - v.sell) * scale,
+              rawVol: v.total, rawDelta: v.buy - v.sell, endX: PAD_L, isOtl: false
             };
           }
         });
@@ -1548,7 +1548,7 @@
       }
     }
 
-    // ===== VOLUME PROFILE: SESSIONS (ASIA / LDN / NY) WITH 70% VALUE AREA, VAH/VAL & ANCHOR =====
+    // ===== VOLUME PROFILE: SESSIONS =====
     if (OPTS.profile && totalLen > 0) {
       const vpType = document.getElementById('vpType').value, vpPlace = document.getElementById('vpPlace').value;
       const vpRowNum = parseInt(document.getElementById('vpRows').value, 10) || 70;
@@ -1561,128 +1561,65 @@
           { key: 'LDN',  label: 'LDN',  anchor: '#facc15', va: '#0ea5e9', out: '#4b5563', poc: '#facc15', check: h => h >= 14 && h < 19 },
           { key: 'NY',   label: 'NY',   anchor: '#4ade80', va: '#22d3ee', out: '#334155', poc: '#ff5722', check: h => h >= 19 || h < 6 }
         ];
-
         const groups = {};
         allC.forEach((c, idx) => {
-          const d = new Date(c.time + BD_OFFSET_MS);
-          const h = d.getUTCHours();
+          const d = new Date(c.time + BD_OFFSET_MS), h = d.getUTCHours();
           let dayKey = getBDDayKey(c.time);
-          if (h < 6) {
-            const prev = new Date(c.time + BD_OFFSET_MS - 86400000);
-            dayKey = prev.toISOString().slice(0, 10);
-          }
-          const sd = sessDefs.find(s => s.check(h));
-          const gKey = `${dayKey}|${sd.key}`;
+          if (h < 6) { const prev = new Date(c.time + BD_OFFSET_MS - 86400000); dayKey = prev.toISOString().slice(0, 10); }
+          const sd = sessDefs.find(s => s.check(h)), gKey = `${dayKey}|${sd.key}`;
           if (!groups[gKey]) groups[gKey] = { def: sd, startIdx: idx, endIdx: idx, candles: [] };
-          groups[gKey].endIdx = idx;
-          groups[gKey].candles.push(c);
+          groups[gKey].endIdx = idx; groups[gKey].candles.push(c);
         });
-
         Object.values(groups).forEach(g => {
           if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 3) return;
-          const lo = Math.min(...g.candles.map(c => c.low));
-          const hi = Math.max(...g.candles.map(c => c.high));
-          const rowsCount = Math.min(60, Math.max(28, vpRowNum));
-          const step = Math.max(0.4, hi - lo) / rowsCount;
-
-          const rows = Array.from({ length: rowsCount }, (_, i) => ({
-            idx: i, pLow: lo + i * step, pHigh: lo + (i + 1) * step, pMid: lo + (i + 0.5) * step,
-            vol: 0, buyVol: 0, sellVol: 0
-          }));
-
+          const lo = Math.min(...g.candles.map(c => c.low)), hi = Math.max(...g.candles.map(c => c.high));
+          const rowsCount = Math.min(60, Math.max(28, vpRowNum)), step = Math.max(0.4, hi - lo) / rowsCount;
+          const rows = Array.from({ length: rowsCount }, (_, i) => ({ idx: i, pLow: lo + i * step, pHigh: lo + (i + 1) * step, pMid: lo + (i + 0.5) * step, vol: 0, buyVol: 0, sellVol: 0 }));
           g.candles.forEach(c => {
             const iS = Math.max(0, Math.min(rowsCount - 1, Math.floor((Math.max(lo, c.low) - lo) / step)));
             const iE = Math.max(iS, Math.min(rowsCount - 1, Math.floor((Math.min(hi, c.high) - lo) / step)));
-            const span = iE - iS + 1;
-            const cVol = Math.max(0, c.vol || 0);
-            const cBuy = Math.min(cVol, Math.max(0, c.buyVol || 0));
-            const cSell = Math.max(0, cVol - cBuy);
-            for (let i = iS; i <= iE; i++) {
-              rows[i].vol += cVol / span;
-              rows[i].buyVol += cBuy / span;
-              rows[i].sellVol += cSell / span;
-            }
+            const span = iE - iS + 1, cVol = Math.max(0, c.vol || 0), cBuy = Math.min(cVol, Math.max(0, c.buyVol || 0)), cSell = Math.max(0, cVol - cBuy);
+            for (let i = iS; i <= iE; i++) { rows[i].vol += cVol / span; rows[i].buyVol += cBuy / span; rows[i].sellVol += cSell / span; }
           });
-
           const totalVol = rows.reduce((s, r) => s + r.vol, 0);
           let pocIdx = 0, maxVol = 0.0001;
           rows.forEach((r, i) => { if (r.vol > maxVol) { maxVol = r.vol; pocIdx = i; } });
-
           const targetVA = totalVol * 0.70;
           let vaSum = rows[pocIdx].vol, lowIdx = pocIdx, highIdx = pocIdx;
           while (vaSum < targetVA && (lowIdx > 0 || highIdx < rowsCount - 1)) {
-            const nL = lowIdx > 0 ? rows[lowIdx - 1].vol : -1;
-            const nH = highIdx < rowsCount - 1 ? rows[highIdx + 1].vol : -1;
-            if (nH >= nL) { highIdx++; vaSum += rows[highIdx].vol; }
-            else { lowIdx--; vaSum += rows[lowIdx].vol; }
+            const nL = lowIdx > 0 ? rows[lowIdx - 1].vol : -1, nH = highIdx < rowsCount - 1 ? rows[highIdx + 1].vol : -1;
+            if (nH >= nL) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
           }
-
-          const xStart = Math.max(PAD_L, toXGlobal(g.startIdx));
-          const xEnd = Math.min(W - PAD_R, toXGlobal(g.endIdx));
-          const sessW = Math.max(24, xEnd - xStart);
-          const maxBarW = Math.min(180, sessW * 0.58);
-
+          const xStart = Math.max(PAD_L, toXGlobal(g.startIdx)), xEnd = Math.min(W - PAD_R, toXGlobal(g.endIdx));
+          const sessW = Math.max(24, xEnd - xStart), maxBarW = Math.min(180, sessW * 0.58);
           ctx.save();
-          ctx.strokeStyle = g.def.anchor;
-          ctx.globalAlpha = 0.45;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(xStart, PAD_T);
-          ctx.lineTo(xStart, PAD_T + mainH);
-          ctx.stroke();
-
-          ctx.fillStyle = g.def.anchor;
-          ctx.globalAlpha = 0.03;
-          ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
-          ctx.globalAlpha = 0.90;
-          ctx.font = 'bold 9.5px Consolas, monospace';
-          ctx.fillText(g.def.label, xStart + 5, PAD_T + 12);
-
+          ctx.strokeStyle = g.def.anchor; ctx.globalAlpha = 0.45; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(xStart, PAD_T); ctx.lineTo(xStart, PAD_T + mainH); ctx.stroke();
+          ctx.fillStyle = g.def.anchor; ctx.globalAlpha = 0.03; ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
+          ctx.globalAlpha = 0.90; ctx.font = 'bold 9.5px Consolas, monospace'; ctx.fillText(g.def.label, xStart + 5, PAD_T + 12);
           rows.forEach(r => {
-            const yC = toY(r.pMid);
-            if (yC < PAD_T || yC > PAD_T + mainH) return;
+            const yC = toY(r.pMid); if (yC < PAD_T || yC > PAD_T + mainH) return;
             const bH = Math.max(1.6, Math.min(4.2, (step / Math.max(maxP - minP, 0.01)) * mainH * 0.78));
-            const wTotal = (r.vol / maxVol) * maxBarW;
-            if (wTotal < 1) return;
-
+            const wTotal = (r.vol / maxVol) * maxBarW; if (wTotal < 1) return;
             const inVA = r.idx >= lowIdx && r.idx <= highIdx;
             if (vpType === 'askbid') {
-              const wB = (r.buyVol / maxVol) * maxBarW;
-              const wS = (r.sellVol / maxVol) * maxBarW;
+              const wB = (r.buyVol / maxVol) * maxBarW, wS = (r.sellVol / maxVol) * maxBarW;
               ctx.globalAlpha = inVA ? 0.78 : 0.35;
-              ctx.fillStyle = '#00e5ff';
-              ctx.fillRect(xStart, yC - bH / 2, wB, bH);
-              ctx.fillStyle = '#ff3b30';
-              ctx.fillRect(xStart + wB, yC - bH / 2, wS, bH);
+              ctx.fillStyle = '#00e5ff'; ctx.fillRect(xStart, yC - bH / 2, wB, bH);
+              ctx.fillStyle = '#ff3b30'; ctx.fillRect(xStart + wB, yC - bH / 2, wS, bH);
             } else {
               ctx.globalAlpha = r.idx === pocIdx ? 0.95 : (inVA ? 0.72 : 0.38);
               ctx.fillStyle = r.idx === pocIdx ? g.def.poc : (inVA ? g.def.va : g.def.out);
               ctx.fillRect(xStart, yC - bH / 2, wTotal, bH);
             }
           });
-
-          const yVAH = toY(rows[highIdx].pHigh);
-          const yVAL = toY(rows[lowIdx].pLow);
-          ctx.globalAlpha = 0.70;
-          ctx.strokeStyle = '#60a5fa';
-          ctx.lineWidth = 1.0;
-          ctx.setLineDash([4, 4]);
-          [yVAH, yVAL].forEach(yy => {
-            if (yy >= PAD_T && yy <= PAD_T + mainH) {
-              ctx.beginPath(); ctx.moveTo(xStart, yy); ctx.lineTo(xEnd, yy); ctx.stroke();
-            }
-          });
-
+          const yVAH = toY(rows[highIdx].pHigh), yVAL = toY(rows[lowIdx].pLow);
+          ctx.globalAlpha = 0.70; ctx.strokeStyle = '#60a5fa'; ctx.lineWidth = 1.0; ctx.setLineDash([4, 4]);
+          [yVAH, yVAL].forEach(yy => { if (yy >= PAD_T && yy <= PAD_T + mainH) { ctx.beginPath(); ctx.moveTo(xStart, yy); ctx.lineTo(xEnd, yy); ctx.stroke(); } });
           const yPOC = toY(rows[pocIdx].pMid);
           if (yPOC >= PAD_T && yPOC <= PAD_T + mainH) {
-            ctx.setLineDash([]);
-            ctx.globalAlpha = 0.95;
-            ctx.strokeStyle = g.def.poc;
-            ctx.lineWidth = 1.5;
+            ctx.setLineDash([]); ctx.globalAlpha = 0.95; ctx.strokeStyle = g.def.poc; ctx.lineWidth = 1.5;
             ctx.beginPath(); ctx.moveTo(xStart, yPOC); ctx.lineTo(xEnd, yPOC); ctx.stroke();
-            ctx.fillStyle = g.def.poc;
-            ctx.font = 'bold 8.5px Consolas, monospace';
-            ctx.fillText(`${g.def.label} POC ${rows[pocIdx].pMid.toFixed(1)}`, xStart + 4, yPOC - 3);
+            ctx.fillStyle = g.def.poc; ctx.font = 'bold 8.5px Consolas, monospace'; ctx.fillText(`${g.def.label} POC ${rows[pocIdx].pMid.toFixed(1)}`, xStart + 4, yPOC - 3);
           }
           ctx.restore();
         });
@@ -1692,8 +1629,7 @@
         const volChanged = vpCache && Math.abs(latest.vol - vpCache.lastBarVol) > 0.0001;
         if (!vpCache || vpCacheKey !== newKey || brokeRange || (volChanged && Date.now() - vpBuiltAt >= 180)) {
           vpCache = computeMT4VolumeProfile(pack.baseList.concat(latest), candles, vpRowNum, vpScope);
-          vpCacheKey = newKey;
-          vpBuiltAt = Date.now();
+          vpCacheKey = newKey; vpBuiltAt = Date.now();
         }
         const vp = vpCache;
         if (vp) {
@@ -1832,9 +1768,9 @@
         const gIdx = Math.round((ts - firstT) / barMs);
         const x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
         const y = toY(pr), r = splashRadius(prem), c = classify(t);
-        // Exact price-level tick line connecting bubble center to exact price on Y axis
+        // Exact price-level guide line to Y axis
         ctx.save();
-        ctx.strokeStyle = c.ring; ctx.globalAlpha = 0.25; ctx.lineWidth = 0.8; ctx.setLineDash([2, 3]);
+        ctx.strokeStyle = c.ring; ctx.globalAlpha = 0.28; ctx.lineWidth = 0.8; ctx.setLineDash([2, 3]);
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(W - PAD_R, y); ctx.stroke();
         ctx.restore();
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 400000 ? 0.90 : 0.74; ctx.fill();
@@ -1952,16 +1888,81 @@
   });
   cv.addEventListener('mouseleave', () => { mouseX = null; mouseY = null; if (!isScalingPrice) cv.classList.remove('ns-resize'); tt.style.display = 'none'; scheduleDraw(); });
 
+  // ===== SEND CHART IMAGE + FULL DETAILS TO TELEGRAM =====
+  function buildTelegramCaption(side) {
+    const now = Date.now();
+    const spot = document.getElementById('kpiSpot').textContent;
+    const cme = document.getElementById('kpiCme').textContent;
+    const flow = document.getElementById('kpiFlow').textContent;
+    const flowSub = document.getElementById('kpiFlowSub').textContent;
+    const gex = document.getElementById('gexPill').textContent;
+    const walls = document.getElementById('qWalls').textContent;
+    const vwap = document.getElementById('qVwapDist').textContent;
+    const ntm = document.getElementById('qNtmSplit').textContent;
+    const gate = document.getElementById('gateTitle').textContent;
+    const entry = document.getElementById('entry').value.trim();
+    const sl = document.getElementById('sl').value.trim();
+    const tp1 = document.getElementById('tp1').value.trim();
+    const tp2 = document.getElementById('tp2').value.trim();
+    const note = document.getElementById('note').value.trim();
+
+    let lines = [
+      `📊 XAU/USD ${currentTF.toUpperCase()} — ${side === 'UPDATE' ? 'MARKET UPDATE' : side + ' SIGNAL'}`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `• Spot Gold: ${spot} | CME: ${cme}`,
+      `• Gamma Flip: $${dynamicFlip.toFixed(2)} | Regime: ${gex}`,
+      `• Walls (${activeContract}): ${walls}`,
+      `• D-VWAP: ${vwap}`,
+      `• OTL Flow: ${flow} (${flowSub})`,
+      `• NTM (±$45): ${ntm}`,
+      `• ${gate}`
+    ];
+    if (vannaMagnetPrice !== null || charmPinPrice !== null) {
+      lines.push(`• Vanna Magnet: $${vannaMagnetPrice ? vannaMagnetPrice.toFixed(0) : '--'} | Charm Pin: $${charmPinPrice ? charmPinPrice.toFixed(0) : '--'}`);
+    }
+    if (side !== 'UPDATE') {
+      lines.push(`━━━━━━━━━━━━━━━━━━`);
+      if (entry) lines.push(`🎯 Entry: ${entry}`);
+      if (sl) lines.push(`🛑 SL: ${sl}`);
+      if (tp1) lines.push(`✅ TP1: ${tp1}`);
+      if (tp2) lines.push(`✅ TP2: ${tp2}`);
+    }
+    if (note) lines.push(`📝 Note: ${note}`);
+    lines.push(`⏰ BD: ${formatBDTime(now, true)} | MT4: ${formatMT4Time(now, true)}`);
+    return lines.join('\n');
+  }
+
   async function sendSig(side) {
-    const st = document.getElementById('sigStatus'); st.textContent = 'Sending...';
+    const st = document.getElementById('sigStatus');
+    st.textContent = '📸 Capturing chart & sending to @GoldFXZbot...';
+    let chartImage = null;
+    try {
+      chartImage = document.getElementById('chartCanvas').toDataURL('image/png');
+    } catch (e) {}
+
+    const detailsText = buildTelegramCaption(side);
     try {
       const r = await fetchWithTimeout('/api/send-signal', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ side, entry: document.getElementById('entry').value.trim(), sl: document.getElementById('sl').value.trim(), tp1: document.getElementById('tp1').value.trim(), tp2: document.getElementById('tp2').value.trim(), note: document.getElementById('note').value.trim() })
-      }, 10000);
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          side,
+          entry: document.getElementById('entry').value.trim(),
+          sl: document.getElementById('sl').value.trim(),
+          tp1: document.getElementById('tp1').value.trim(),
+          tp2: document.getElementById('tp2').value.trim(),
+          note: detailsText,
+          caption: detailsText,
+          chart_image: chartImage,
+          timeframe: currentTF,
+          contract: activeContract
+        })
+      }, 15000);
       const d = await r.json();
-      st.textContent = d.ok ? '✅ Channel-e pathano hoyeche!' : '❌ ' + (d.error || d.description);
-    } catch (e) { st.textContent = '❌ Network error'; }
+      st.textContent = d.ok ? '✅ Chart ছবি ও সব ডিটেইলস @GoldFXZbot-এ পাঠানো হয়েছে!' : '❌ ' + (d.error || d.description);
+    } catch (e) {
+      st.textContent = '❌ Network error';
+    }
   }
 
   document.getElementById('manualOffsetInput').value = manualOffset;
