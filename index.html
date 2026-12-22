@@ -1,4 +1,4 @@
-html_content = r'''<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -95,13 +95,9 @@ html_content = r'''<!DOCTYPE html>
 
   /* QUANT ROW */
   .quant-row {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px;
-  }
-  .quant-extra-row {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;
   }
   @media (max-width: 1200px) { .quant-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 900px) { .quant-extra-row { grid-template-columns: 1fr; } }
   @media (max-width: 720px) { .quant-row { grid-template-columns: 1fr; } }
   .qcard {
     background: #090f1c; border: 1px solid #162032; border-radius: 8px; padding: 8px 11px;
@@ -368,36 +364,6 @@ html_content = r'''<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- EXTRA QUANT METRICS ROW (CSV: VANNA/CHARM, TERM STRUCTURE, PROBABILITIES/SURGE) -->
-    <div class="quant-extra-row mono">
-      <div class="qcard">
-        <div class="qcard-head">
-          <span>VANNA &amp; CHARM (CSV)</span>
-          <span class="qpill" id="qcVannaPill">--</span>
-        </div>
-        <div class="qline"><span>Vanna Flip / Magnet</span><b id="qcVanna" style="color:#38bdf8">-- / --</b></div>
-        <div class="qline"><span>Charm Pin / Exposure</span><b id="qcCharm" style="color:#fb923c">-- / --</b></div>
-      </div>
-
-      <div class="qcard">
-        <div class="qcard-head">
-          <span>TERM STRUCTURE &amp; SKEW</span>
-          <span class="qpill" id="qcTsPill">--</span>
-        </div>
-        <div class="qline"><span>TS State / Ratio</span><b id="qcTs">--</b></div>
-        <div class="qline"><span>IV Skew / VRP State</span><b id="qcSkew">--</b></div>
-      </div>
-
-      <div class="qcard">
-        <div class="qcard-head">
-          <span>MODEL PROBABILITY &amp; SURGE</span>
-          <span class="qpill" id="qcSurgePill">--</span>
-        </div>
-        <div class="qline"><span>Bear / Range / Bull</span><b id="qcProb" style="color:#facc15">-- / -- / --</b></div>
-        <div class="qline"><span>Urgency / OI Matrix</span><b id="qcSurge">--</b></div>
-      </div>
-    </div>
-
     <!-- FULL WIDTH CHART + BOTTOM LADDER & ORDERFLOW -->
     <div class="main-grid">
       <div class="panel">
@@ -599,7 +565,7 @@ html_content = r'''<!DOCTYPE html>
       const r = await fetchWithTimeout('/api/quant-extra', {}, 5000);
       const q = await r.json();
       if (!q || !q.ok) {
-        document.getElementById('qcVannaPill').textContent = 'NO CSV';
+        const _vp = document.getElementById('qcVannaPill'); if (_vp) _vp.textContent = 'NO CSV';
         return;
       }
       const fmtVal = (v, pre = '$', dec = 1) => (v !== null && v !== undefined && isFinite(v)) ? `${pre}${Number(v).toFixed(dec)}` : '--';
@@ -608,27 +574,15 @@ html_content = r'''<!DOCTYPE html>
       vannaMagnetPrice = (q.vanna_magnet !== null && isFinite(Number(q.vanna_magnet))) ? Number(q.vanna_magnet) : null;
       charmPinPrice = (q.charm_pin !== null && isFinite(Number(q.charm_pin))) ? Number(q.charm_pin) : null;
 
-      document.getElementById('qcVanna').textContent = `${fmtVal(vannaFlipPrice)} / ${fmtVal(vannaMagnetPrice)}`;
-      document.getElementById('qcCharm').textContent = `${fmtVal(charmPinPrice)} / ${q.charm_exp_m !== null ? Number(q.charm_exp_m).toFixed(2) + 'M' : '--'}`;
+      const vEl = document.getElementById('qcVanna');
+      if (vEl) vEl.textContent = `${fmtVal(vannaFlipPrice)} / ${fmtVal(vannaMagnetPrice)}`;
+      const cEl = document.getElementById('qcCharm');
+      if (cEl) cEl.textContent = `${fmtVal(charmPinPrice)} / ${q.charm_exp_m !== null ? Number(q.charm_exp_m).toFixed(2) + 'M' : '--'}`;
       const vp = document.getElementById('qcVannaPill');
-      vp.textContent = q.vanna_bias || 'SYNCED';
-      vp.className = 'qpill ' + (/BULL|UP/i.test(q.vanna_bias) ? 'bull' : (/BEAR|DOWN/i.test(q.vanna_bias) ? 'bear' : ''));
-
-      const tsEl = document.getElementById('qcTs');
-      const tsPill = document.getElementById('qcTsPill');
-      const isBack = /BACKWARDATION/i.test(q.ts_state || '');
-      tsEl.textContent = `${q.ts_state || '--'} (${q.ts_ratio !== null ? Number(q.ts_ratio).toFixed(3) : '--'})`;
-      tsEl.style.color = isBack ? '#f87171' : '#4ade80';
-      tsPill.textContent = isBack ? 'FEAR' : (q.ts_state || '--');
-      tsPill.className = 'qpill ' + (isBack ? 'bear' : 'bull');
-      document.getElementById('qcSkew').textContent = `${q.iv_skew !== null ? Number(q.iv_skew).toFixed(2) + '%' : '--'} / ${q.vrp_state || '--'}`;
-
-      document.getElementById('qcProb').textContent = `${q.prob_bear ?? '--'}% / ${q.prob_range ?? '--'}% / ${q.prob_bull ?? '--'}%`;
-      document.getElementById('qcSurge').textContent = `Score: ${q.urgency_score ?? '--'} | ${q.oi_matrix || '--'}`;
-      const sp = document.getElementById('qcSurgePill');
-      const sd = (q.surge_dir || 'NONE').toUpperCase();
-      sp.textContent = `SURGE: ${sd}`;
-      sp.className = 'qpill ' + (sd === 'UP' ? 'bull' : (sd === 'DOWN' ? 'bear' : 'warn'));
+      if (vp) {
+        vp.textContent = q.vanna_bias || 'SYNCED';
+        vp.className = 'qpill ' + (/BULL|UP/i.test(q.vanna_bias) ? 'bull' : (/BEAR|DOWN/i.test(q.vanna_bias) ? 'bear' : ''));
+      }
 
       rebuildKeyLevels();
     } catch (e) {
@@ -1654,7 +1608,6 @@ html_content = r'''<!DOCTYPE html>
           let pocIdx = 0, maxVol = 0.0001;
           rows.forEach((r, i) => { if (r.vol > maxVol) { maxVol = r.vol; pocIdx = i; } });
 
-          // 70% Value Area হিসাব (VAH / VAL)
           const targetVA = totalVol * 0.70;
           let vaSum = rows[pocIdx].vol, lowIdx = pocIdx, highIdx = pocIdx;
           while (vaSum < targetVA && (lowIdx > 0 || highIdx < rowsCount - 1)) {
@@ -1670,7 +1623,6 @@ html_content = r'''<!DOCTYPE html>
           const maxBarW = Math.min(180, sessW * 0.58);
 
           ctx.save();
-          // সেশন শুরুর লম্বা Anchor লাইন
           ctx.strokeStyle = g.def.anchor;
           ctx.globalAlpha = 0.45;
           ctx.lineWidth = 1.2;
@@ -1679,7 +1631,6 @@ html_content = r'''<!DOCTYPE html>
           ctx.lineTo(xStart, PAD_T + mainH);
           ctx.stroke();
 
-          // সেশনের হালকা ব্যাকগ্রাউন্ড ও নাম
           ctx.fillStyle = g.def.anchor;
           ctx.globalAlpha = 0.03;
           ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
@@ -1687,7 +1638,6 @@ html_content = r'''<!DOCTYPE html>
           ctx.font = 'bold 9.5px Consolas, monospace';
           ctx.fillText(g.def.label, xStart + 5, PAD_T + 12);
 
-          // Split Histogram (Buy/Sell বা Value Area)
           rows.forEach(r => {
             const yC = toY(r.pMid);
             if (yC < PAD_T || yC > PAD_T + mainH) return;
@@ -1711,7 +1661,6 @@ html_content = r'''<!DOCTYPE html>
             }
           });
 
-          // VAH ও VAL ড্যাশড লাইন
           const yVAH = toY(rows[highIdx].pHigh);
           const yVAL = toY(rows[lowIdx].pLow);
           ctx.globalAlpha = 0.70;
@@ -1724,7 +1673,6 @@ html_content = r'''<!DOCTYPE html>
             }
           });
 
-          // POC সলিড লাইন ও লেবেল
           const yPOC = toY(rows[pocIdx].pMid);
           if (yPOC >= PAD_T && yPOC <= PAD_T + mainH) {
             ctx.setLineDash([]);
@@ -1881,7 +1829,14 @@ html_content = r'''<!DOCTYPE html>
         return (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem && !isNaN(ts) && ts >= wStart && ts <= wEnd && !isNaN(pr) && pr >= minP && pr <= maxP;
       }).sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach(t => {
         const ts = new Date(t.timestamp).getTime(), pr = parseFloat(t.underlying_price), prem = Number(t.premium) || 0;
-        const x = PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW, y = toY(pr), r = splashRadius(prem), c = classify(t);
+        const gIdx = Math.round((ts - firstT) / barMs);
+        const x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
+        const y = toY(pr), r = splashRadius(prem), c = classify(t);
+        // Exact price-level tick line connecting bubble center to exact price on Y axis
+        ctx.save();
+        ctx.strokeStyle = c.ring; ctx.globalAlpha = 0.25; ctx.lineWidth = 0.8; ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(W - PAD_R, y); ctx.stroke();
+        ctx.restore();
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 400000 ? 0.90 : 0.74; ctx.fill();
         ctx.globalAlpha = 1; ctx.lineWidth = 1.2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
         ctx.beginPath(); ctx.arc(x, y, Math.max(1.8, r * 0.36), 0, Math.PI * 2); ctx.fillStyle = c.core; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = '#000000'; ctx.stroke();
@@ -2035,10 +1990,3 @@ html_content = r'''<!DOCTYPE html>
 </script>
 </body>
 </html>
-'''
-
-with open("index.html", "w", encoding="utf-8") as f:
-    f.write(html_content)
-
-print("index.html saved successfully! Size:", len(html_content), "bytes")
-
