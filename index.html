@@ -606,6 +606,7 @@
     btn.classList.toggle('active-green', autoTGEnabled);
   }
 
+  // ✅ SAFE $8.0 SL BUFFER
   function lockTradePlan(force = false) {
     if (!liveSpot || !putWallPrice || !callWallPrice) return;
     const currentBasis = getEffectiveBasis();
@@ -615,8 +616,8 @@
     const pwSpot = Math.round((putWallPrice - currentBasis) * 2) / 2;
     const cwSpot = Math.round((callWallPrice - currentBasis) * 2) / 2;
     const vwap = Math.round(((latestDVWAP || liveSpot || ((pwSpot + cwSpot) / 2))) * 2) / 2;
-    lockedPlan.buy = { entryLow: pwSpot, entryHigh: pwSpot + 3.0, sl: pwSpot - 4.0, tp1: vwap, tp2: cwSpot };
-    lockedPlan.sell = { entryLow: cwSpot - 3.0, entryHigh: cwSpot, sl: cwSpot + 4.0, tp1: vwap, tp2: pwSpot };
+    lockedPlan.buy = { entryLow: pwSpot, entryHigh: pwSpot + 2.5, sl: pwSpot - 8.0, tp1: vwap, tp2: cwSpot };
+    lockedPlan.sell = { entryLow: cwSpot - 2.5, entryHigh: cwSpot, sl: cwSpot + 8.0, tp1: vwap, tp2: pwSpot };
     renderLockedPlanUI(); checkAutoTelegramTrigger();
   }
 
@@ -629,14 +630,21 @@
 
   function updateTradePlanStrip() { lockTradePlan(false); }
 
+  // ✅ STRICT GATE FILTER + 30-MIN COOLDOWN (NO CONFLICT TRADES)
   function checkAutoTelegramTrigger() {
     if (!autoTGEnabled || !liveSpot || !lockedPlan.buy || !lockedPlan.sell) return;
-    const now = Date.now(); if (now - lastAutoSentTs < 10 * 60 * 1000) return;
+    const now = Date.now();
+    if (now - lastAutoSentTs < 30 * 60 * 1000) return;
+
+    const gateTxt = (document.getElementById('gateTitle')?.textContent || '').toUpperCase();
+    const isBullGate = gateTxt.includes('BULLISH ALIGNED');
+    const isBearGate = gateTxt.includes('BEARISH ALIGNED');
+
     const b = lockedPlan.buy, s = lockedPlan.sell;
-    if (liveSpot >= b.entryLow && liveSpot <= b.entryHigh) {
+    if (isBullGate && liveSpot >= b.entryLow && liveSpot <= b.entryHigh) {
       const key = `BUY_${b.entryLow.toFixed(1)}`;
       if (key !== lastAutoSentKey) { lastAutoSentKey = key; lastAutoSentTs = now; sendLockedPlanToTG('BUY', true); }
-    } else if (liveSpot >= s.entryLow && liveSpot <= s.entryHigh) {
+    } else if (isBearGate && liveSpot >= s.entryLow && liveSpot <= s.entryHigh) {
       const key = `SELL_${s.entryHigh.toFixed(1)}`;
       if (key !== lastAutoSentKey) { lastAutoSentKey = key; lastAutoSentTs = now; sendLockedPlanToTG('SELL', true); }
     }
@@ -1413,7 +1421,7 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ ALWAYS SHOW PREVIOUS BUBBLES ON LIVE CHART (NO NEED TO PAN LEFT)
+    // ✅ ALWAYS SHOW PREVIOUS BUBBLES ON LIVE CHART
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000;
       const firstT = getCandleAt(pack, 0).time;
