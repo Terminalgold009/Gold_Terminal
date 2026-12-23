@@ -964,7 +964,8 @@
         } else if (tick.time > last.time) {
           if (tick.time - last.time > tfMs * 6) { loadKlines(); return; }
           if (tf === '1m' && Math.abs(tick.open - last.close) <= 1.50) { tick.open = last.close; if (tick.open > tick.high) tick.high = tick.open; if (tick.open < tick.low) tick.low = tick.open; }
-          rawCandles.push(tick); if (rawCandles.length > 600) rawCandles.shift(); else if (viewOffset > 0) viewOffset += 1; markCandlesDirty();
+          rawCandles.push(tick); if (rawCandles.length > 600) rawCandles.shift();
+          markCandlesDirty();
         }
         latestRawPrice = rawCandles[rawCandles.length - 1].close; liveSpot = latestRawPrice + effOffset();
         scheduleKpiUpdate(liveSpot); scheduleDraw();
@@ -991,7 +992,8 @@
             last.vol = (last.vol || 0) + safeQty; if (!isSell) last.buyVol = (last.buyVol || 0) + safeQty; else last.buyVol = Math.min(last.vol, last.buyVol || 0);
           } else if (barTime > last.time && (barTime - last.time) <= tfMs * 3) {
             rawCandles.push({ time: barTime, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price, vol: safeQty, buyVol: isSell ? 0 : safeQty });
-            if (rawCandles.length > 600) rawCandles.shift(); else if (viewOffset > 0) viewOffset += 1; markCandlesDirty();
+            if (rawCandles.length > 600) rawCandles.shift();
+            markCandlesDirty();
           }
           const prevPulse = candleFlowPulse.get(barTime) || { side: null, burst: 0, until: 0 }, sideNow = isSell ? 'SELL' : 'BUY';
           candleFlowPulse.set(barTime, { side: sideNow, burst: (prevPulse.side === sideNow ? prevPulse.burst : 0) + (usd >= 500 ? usd : qty * 100), until: Date.now() + 2400 });
@@ -1411,7 +1413,7 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ EXACT-POSITION BUBBLES (Never Disappears + Properly Clamped to Candles)
+    // ✅ STRICT EXACT-TIMESTAMP + EXACT SPOT-EQ BUBBLES (Aligned to Real Candles)
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000;
       const firstT = getCandleAt(pack, 0).time;
@@ -1421,7 +1423,7 @@
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
       const basisNow = getEffectiveBasis();
 
-      let visibleTrades = rawTrades.filter(t => {
+      const exactTrades = rawTrades.filter(t => {
         const ts = parseOTLTs(t.timestamp);
         const pr = futuresToSpot(getTradeFuturesPrice(t));
         return (ff === 'ALL' || classify(t).group === ff)
@@ -1430,38 +1432,15 @@
           && !isNaN(pr) && pr >= minP && pr <= maxP;
       });
 
-      let useRelativeX = false;
-      if (visibleTrades.length === 0) {
-        visibleTrades = rawTrades
-          .filter(t => {
-            const pr = futuresToSpot(getTradeFuturesPrice(t));
-            return (ff === 'ALL' || classify(t).group === ff)
-              && (Number(t.premium) || 0) >= minPrem
-              && !isNaN(pr) && pr >= minP && pr <= maxP;
-          })
-          .sort((a, b) => (parseOTLTs(a.timestamp) || 0) - (parseOTLTs(b.timestamp) || 0))
-          .slice(-25);
-        useRelativeX = true;
-      }
-
-      visibleTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach((t, idx) => {
+      exactTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach(t => {
         const ts = parseOTLTs(t.timestamp);
         const futPr = getTradeFuturesPrice(t);
         const pr = futuresToSpot(futPr);
         const prem = Number(t.premium) || 0;
-        let x;
 
-        if (!useRelativeX && !isNaN(ts)) {
-          const gIdx = (ts - firstT) / barMs;
-          x = toXGlobal(gIdx);
-        } else {
-          const usableLeft = Math.max(visStart, leftBarIdx + Math.floor(count * 0.12));
-          const usableRight = Math.min(visEnd - 1, rightBarIdx);
-          const span = Math.max(1, visibleTrades.length - 1);
-          const gIdx = usableLeft + (idx / span) * Math.max(1, usableRight - usableLeft);
-          x = toXGlobal(gIdx);
-        }
-
+        // Snap strictly to the exact candle index
+        const gIdx = Math.floor((ts - firstT) / barMs);
+        const x = toXGlobal(gIdx);
         const y = toY(pr);
         const r = splashRadius(prem);
         const c = classify(t);
