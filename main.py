@@ -21,9 +21,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ================= আপনার কনফিগারেশন =================
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "9089094842:AAH8zDTRSA8nvxLxZLi92MRBX6asaJcpS3U")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHANNEL_ID", "@GoldFXZ1")
+# ================= আপনার কনফিগারেশন (Render Environment Variables) =================
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHANNEL_ID", "@GoldFXZ1").strip()
 OTL_COOKIE = os.getenv("OTL_COOKIE", "").strip()
 
 AUTO_ENTRY_ENABLED = True
@@ -32,7 +32,7 @@ AUTO_SIGNAL_COOLDOWN_SEC = 900  # একই ধরনের সিগন্য�
 # BE (Breakeven) সেটিংস
 BE_TRIGGER_DOLLARS = 5.00  # +$5.00 লাভে গেলে BE ট্রিগার হবে
 BE_LOCK_DOLLARS = 0.30     # SL সরিয়ে এন্ট্রি +$0.30 এ লক করবে
-# ====================================================
+# =================================================================================
 
 BASE_DIR = Path(__file__).resolve().parent
 LAST_SIGNAL_TIME = {"BUY": 0, "SELL": 0}
@@ -72,7 +72,6 @@ def parse_price(val) -> float:
     nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", s)]
     if not nums:
         return 0.0
-    # যদি রেঞ্জ থাকে (যেমন 3603.03 - 3606.03) তবে মিড-পয়েন্ট নেবে
     return round(sum(nums[:2]) / len(nums[:2]), 2) if len(nums) >= 2 else nums[0]
 
 
@@ -116,8 +115,8 @@ async def fetch_otl_json(url: str, timeout: float = 8.0):
 
 
 async def send_telegram_message(text: str):
-    if "আপনার_BOT_TOKEN" in TELEGRAM_BOT_TOKEN or "আপনার_CHANNEL" in TELEGRAM_CHAT_ID:
-        return {"ok": False, "error": "main.py ফাইলে TELEGRAM_BOT_TOKEN এবং TELEGRAM_CHAT_ID বসানো হয়নি!"}
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return {"ok": False, "error": "TELEGRAM_BOT_TOKEN বা TELEGRAM_CHANNEL_ID সেট করা হয়নি!"}
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
@@ -134,8 +133,8 @@ async def send_telegram_message(text: str):
 
 
 async def send_telegram_photo(image_bytes: bytes, caption: str):
-    if "আপনার_BOT_TOKEN" in TELEGRAM_BOT_TOKEN or "আপনার_CHANNEL" in TELEGRAM_CHAT_ID:
-        return {"ok": False, "error": "main.py ফাইলে TELEGRAM_BOT_TOKEN এবং TELEGRAM_CHAT_ID বসানো হয়নি!"}
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return {"ok": False, "error": "TELEGRAM_BOT_TOKEN বা TELEGRAM_CHANNEL_ID সেট করা হয়নি!"}
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
     safe_caption = caption[:1020] if len(caption) > 1020 else caption
     data = {
@@ -158,7 +157,7 @@ async def send_telegram_photo(image_bytes: bytes, caption: str):
 async def serve_index():
     index_path = BASE_DIR / "index.html"
     if not index_path.exists():
-        return JSONResponse({"ok": False, "error": "index.html ফাইলটি এই ফোল্ডারে পাওয়া যায়নি!"}, status_code=404)
+        return JSONResponse({"ok": False, "error": "index.html ফাইলটি পাওয়া যায়নি!"}, status_code=404)
     return FileResponse(index_path)
 
 
@@ -262,7 +261,7 @@ async def get_quant_extra():
     return {"ok": False, "error": "NO CSV"}
 
 
-# ===== 8.5 ACTIVE TRADES STATUS (চেক করার জন্য) =====
+# ===== 8.5 ACTIVE TRADES STATUS =====
 @app.get("/api/active-trades")
 async def get_active_trades():
     return {"ok": True, "trades": ACTIVE_TRADES}
@@ -281,7 +280,6 @@ async def send_manual_signal(req: Request):
     caption = body.get("caption", "")
     chart_image = body.get("chart_image")
 
-    # ম্যানুয়ালি Send BUY/SELL পাঠালেও সেটিকে Active Trade Tracker-এ যুক্ত করা
     if side in ("BUY", "SELL"):
         e_val = parse_price(entry)
         sl_val = parse_price(sl)
@@ -405,7 +403,7 @@ async def track_active_trades():
                         tp2 = t["tp2"]
                         pnl = (spot - entry) if side == "BUY" else (entry - spot)
 
-                        # 1) Breakeven (BE) চেক (+$5.00 প্রফিট হলে SL সরিয়ে +$0.30 এ লক করবে)
+                        # 1) Breakeven (BE) চেক
                         if not t["be_hit"] and pnl >= BE_TRIGGER_DOLLARS:
                             t["be_hit"] = True
                             new_sl = round(entry + BE_LOCK_DOLLARS, 2) if side == "BUY" else round(entry - BE_LOCK_DOLLARS, 2)
@@ -491,4 +489,5 @@ async def on_startup():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=False)
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=False)
