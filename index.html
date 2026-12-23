@@ -241,6 +241,9 @@
       <span class="offset-wrap mono" title="Manual FP Markets MT5 price adjustment">
         MT5 Adj <input type="number" id="manualOffsetInput" step="0.5" value="0" oninput="onManualOffsetChange()" />
       </span>
+      <span class="offset-wrap mono" title="Fine-tune Futures-to-Spot (GC - XAUUSD) basis offset">
+        Basis Adj <input type="number" id="manualBasisInput" step="0.5" value="0" oninput="onManualBasisChange()" />
+      </span>
       <button class="btn active-green" id="pulseToggleBtn" onclick="togglePulse()">Pulse: ON</button>
       <button class="btn active-green" id="otlZoneToggleBtn" onclick="toggleOpt('otlZone')">Zones: ON</button>
       <button class="btn active-cyan" id="profileToggleBtn" onclick="toggleOpt('profile')">VP: ON</button>
@@ -558,6 +561,7 @@
   let liveSpot = null, lastGoldXauRaw = null, latestRawPrice = null, cmePrice = null, rawCandles = [];
   let priceOffset = 0, offsetInitialized = false, pendingOffsetJump = null;
   let manualOffset = parseFloat(localStorage.getItem('gold_mt5_offset') || '0') || 0;
+  let manualBasisAdj = parseFloat(localStorage.getItem('gold_basis_adj') || '0') || 0;
   let rawTrades = [], depthBids = [], depthAsks = [], plottedBubbles = [], plottedCandles = [];
   let klineWS = null, tradeWS = null, klineSeq = 0, isLoadingKlines = false, lastAggTradeTs = 0;
 
@@ -583,11 +587,25 @@
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
 
+  // ✅ EXACT GC-TO-SPOT BASIS (Auto Gap + Manual Fine-Tune)
+  function getEffectiveBasis() {
+    const autoGap = (cmePrice !== null && liveSpot !== null) ? (cmePrice - liveSpot) : 0;
+    return autoGap + manualBasisAdj;
+  }
+
   function futuresToSpot(futPrice) {
     const p = Number(futPrice);
     if (!isFinite(p) || p <= 0) return NaN;
-    if (cmePrice !== null && liveSpot !== null) return p - (cmePrice - liveSpot);
-    return p;
+    return p - getEffectiveBasis();
+  }
+
+  function onManualBasisChange() {
+    const val = parseFloat(document.getElementById('manualBasisInput').value);
+    manualBasisAdj = isNaN(val) ? 0 : val;
+    localStorage.setItem('gold_basis_adj', String(manualBasisAdj));
+    updateBasis();
+    rebuildKeyLevels();
+    scheduleDraw();
   }
 
   function getTradeFuturesPrice(t) {
@@ -604,8 +622,8 @@
 
   function lockTradePlan(force = false) {
     if (!liveSpot || !putWallPrice || !callWallPrice) return;
-    const currentBasis = (cmePrice !== null && liveSpot !== null) ? (cmePrice - liveSpot) : (lockedPlan.basis || 0);
-    const wallChanged = lockedPlan.cw !== callWallPrice || lockedPlan.pw !== putWallPrice;
+    const currentBasis = getEffectiveBasis();
+    const wallChanged = lockedPlan.cw !== callWallPrice || lockedPlan.pw !== putWallPrice || Math.abs((lockedPlan.basis || 0) - currentBasis) > 0.4;
 
     if (!force && lockedPlan.buy && lockedPlan.sell && !wallChanged) {
       checkAutoTelegramTrigger();
@@ -799,8 +817,9 @@
 
   function updateBasis() {
     if (cmePrice !== null && liveSpot !== null) {
-      const gap = cmePrice - liveSpot;
-      document.getElementById('kpiCmeSub').textContent = `Gap: ${gap >= 0 ? '+' : ''}$${gap.toFixed(2)} (GC - Spot)`;
+      const eff = getEffectiveBasis();
+      const adjTxt = manualBasisAdj !== 0 ? ` (Adj ${manualBasisAdj >= 0 ? '+' : ''}${manualBasisAdj.toFixed(1)})` : '';
+      document.getElementById('kpiCmeSub').textContent = `Basis: ${eff >= 0 ? '+' : ''}$${eff.toFixed(2)}${adjTxt}`;
     }
   }
 
@@ -1451,14 +1470,14 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ M1 চার্টে লাইভ বাবল ফিক্স (টাইমজোন বা পুরোনো ডাটা থাকলেও দেখাবে)
+    // ✅ EXACT SPOT-ALIGNED LIVE OTL BUBBLES (M1 + All TFs)
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000, firstT = getCandleAt(pack, 0).time;
       const wStart = firstT + leftBarIdx * barMs, wEnd = firstT + (rightBarIdx + 1) * barMs;
       const ff = document.getElementById('flowFilter').value;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
+      const basisNow = getEffectiveBasis();
 
-      // ১. প্রথমে বর্তমান M1 উইন্ডোর সময়ের ভেতরের বাবল খুঁজি
       let visibleTrades = rawTrades.filter(t => {
         const ts = parseOTLTs(t.timestamp), pr = futuresToSpot(getTradeFuturesPrice(t));
         return (ff === 'ALL' || classify(t).group === ff)
@@ -1467,7 +1486,6 @@
           && !isNaN(pr) && pr >= minP && pr <= maxP;
       });
 
-      // ২. যদি ১৯ ডিসেম্বরের মতো পুরোনো ট্রেড হওয়ায় ১টিও না মেলে, তবে চার্টের প্রাইস রেঞ্জের ভেতরের সর্বশেষ ২০টি বাবল দেখাই
       const fallbackMode = visibleTrades.length === 0;
       if (fallbackMode) {
         visibleTrades = rawTrades
@@ -1501,7 +1519,7 @@
         else ctx.fillText(amtTxt, x, y + 3);
         drawPill(ctx, `${amtTxt} ${sideTxt}`, x + r + 4, y, 'rgba(5,8,15,0.88)', c.ring, c.textCol, 'left', 4, 13);
         ctx.restore();
-        plottedBubbles.push({ x, y, r, trade: t, spotEq: pr, futPr, group: c.group, code: c.code, col: c.col, textCol: c.textCol });
+        plottedBubbles.push({ x, y, r, trade: t, spotEq: pr, futPr, basisUsed: basisNow, group: c.group, code: c.code, col: c.col, textCol: c.textCol });
       });
     }
     ctx.restore();
@@ -1557,9 +1575,9 @@
     if (isDragging || isScalingPrice || mouseX >= rect.width - PAD_R) { tt.style.display = 'none'; return; }
     const hit = [...plottedBubbles].reverse().find(b => Math.hypot(mouseX - b.x, mouseY - b.y) <= b.r + 5);
     if (hit) {
-      const t = hit.trade; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-240, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-130, e.clientY+14)+'px';
+      const t = hit.trade; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-250, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-140, e.clientY+14)+'px';
       const tsMs = parseOTLTs(t.timestamp), tsTxt = isNaN(tsMs) ? (t.timestamp||'') : formatBDDateTime(tsMs);
-      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b> (GC: $${hit.futPr.toFixed(2)})<br>${tsTxt}`;
+      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b><br>GC: $${hit.futPr.toFixed(2)} · Basis: ${hit.basisUsed>=0?'+':''}$${hit.basisUsed.toFixed(2)}<br>${tsTxt}`;
       return;
     }
     const ch = plottedCandles.find(p => Math.abs(mouseX - p.cx) <= p.halfW);
@@ -1575,7 +1593,7 @@
   function buildTelegramCaption(side) {
     const now = Date.now(), spot = document.getElementById('kpiSpot').textContent, cme = document.getElementById('kpiCme').textContent;
     const entry = document.getElementById('entry').value.trim(), sl = document.getElementById('sl').value.trim(), tp1 = document.getElementById('tp1').value.trim(), tp2 = document.getElementById('tp2').value.trim(), note = document.getElementById('note').value.trim();
-    let lines = [`📊 XAU/USD ${currentTF.toUpperCase()} — ${side==='UPDATE'?'MARKET UPDATE':side+' SIGNAL'}`, `━━━━━━━━━━━━━━━━━━`, `• Spot: ${spot} | CME: ${cme}`, `• Gamma Flip (Spot): $${futuresToSpot(dynamicFlip).toFixed(2)}`, `• Walls (${activeContract}): ${document.getElementById('qWalls').textContent}`, `• ${document.getElementById('gateTitle').textContent}`];
+    let lines = [`📊 XAU/USD ${currentTF.toUpperCase()} — ${side==='UPDATE'?'MARKET UPDATE':side+' SIGNAL'}`, `━━━━━━━━━━━━━━━━━━`, `• Spot: ${spot} | CME: ${cme}`, `• Basis Used: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, `• Gamma Flip (Spot): $${futuresToSpot(dynamicFlip).toFixed(2)}`, `• Walls (${activeContract}): ${document.getElementById('qWalls').textContent}`, `• ${document.getElementById('gateTitle').textContent}`];
     if (side !== 'UPDATE') { lines.push(`━━━━━━━━━━━━━━━━━━`); if (entry) lines.push(`🎯 Entry: ${entry}`); if (sl) lines.push(`🛑 SL: ${sl}`); if (tp1) lines.push(`✅ TP1: ${tp1}`); if (tp2) lines.push(`✅ TP2: ${tp2}`); }
     if (note) lines.push(`📝 Note: ${note}`);
     lines.push(`⏰ BD: ${formatBDTime(now, true)} | MT4: ${formatMT4Time(now, true)}`);
@@ -1593,6 +1611,7 @@
   }
 
   document.getElementById('manualOffsetInput').value = manualOffset;
+  document.getElementById('manualBasisInput').value = manualBasisAdj;
   syncToggleUI(); renderLadder(); tickClock(); loadKlines(); connectTradeWS(); updateSpotOffset(); loadOTL(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
   setInterval(tickClock, 1000); setInterval(updateSpotOffset, 4000); setInterval(loadOTL, 5000); setInterval(loadSnapshots, 15000); setInterval(loadQuantExtra, 10000);
   setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000); setInterval(() => loadContractProfile(activeContract), 30000);
