@@ -553,7 +553,7 @@
   let priceOffset = 0, offsetInitialized = false, pendingOffsetJump = null;
   let manualOffset = parseFloat(localStorage.getItem('gold_mt5_offset') || '0') || 0;
   let manualBasisAdj = parseFloat(localStorage.getItem('gold_basis_adj') || '0') || 0;
-  let autoBasisFromOTL = null; // ✅ ZERO-GAP AUTO BASIS FROM LIVE OTL TRADES
+  let autoBasisFromOTL = null;
   let rawTrades = [], depthBids = [], depthAsks = [], plottedBubbles = [], plottedCandles = [];
   let klineWS = null, tradeWS = null, klineSeq = 0, isLoadingKlines = false, lastAggTradeTs = 0;
 
@@ -577,7 +577,6 @@
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
 
-  // ✅ ZERO-GAP AUTO BASIS: Always uses real-time OTL futures price minus liveSpot
   function getEffectiveBasis() {
     if (autoBasisFromOTL !== null && isFinite(autoBasisFromOTL)) {
       return autoBasisFromOTL + manualBasisAdj;
@@ -623,18 +622,65 @@
     btn.classList.toggle('active-green', autoTGEnabled);
   }
 
+  // ✅ FIXED: SELL Entry ALWAYS ABOVE Live Spot | BUY Entry ALWAYS BELOW Live Spot
   function lockTradePlan(force = false) {
     if (!liveSpot || !putWallPrice || !callWallPrice) return;
+    const rHalf = v => Math.round(v * 2) / 2;
     const currentBasis = getEffectiveBasis();
+
+    // Check if existing locked plan became invalid relative to liveSpot
+    const invalidSell = lockedPlan.sell && lockedPlan.sell.entryLow < liveSpot - 1.0;
+    const invalidBuy = lockedPlan.buy && lockedPlan.buy.entryHigh > liveSpot + 1.0;
     const wallChanged = lockedPlan.cw !== callWallPrice || lockedPlan.pw !== putWallPrice || Math.abs((lockedPlan.basis || 0) - currentBasis) > 0.4;
-    if (!force && lockedPlan.buy && lockedPlan.sell && !wallChanged) { checkAutoTelegramTrigger(); return; }
-    lockedPlan.cw = callWallPrice; lockedPlan.pw = putWallPrice; lockedPlan.basis = currentBasis;
-    const pwSpot = Math.round((putWallPrice - currentBasis) * 2) / 2;
-    const cwSpot = Math.round((callWallPrice - currentBasis) * 2) / 2;
-    const vwap = Math.round(((latestDVWAP || liveSpot || ((pwSpot + cwSpot) / 2))) * 2) / 2;
-    lockedPlan.buy = { entryLow: pwSpot, entryHigh: pwSpot + 2.5, sl: pwSpot - 8.0, tp1: vwap, tp2: cwSpot };
-    lockedPlan.sell = { entryLow: cwSpot - 2.5, entryHigh: cwSpot, sl: cwSpot + 8.0, tp1: vwap, tp2: pwSpot };
-    renderLockedPlanUI(); checkAutoTelegramTrigger();
+
+    if (!force && lockedPlan.buy && lockedPlan.sell && !wallChanged && !invalidSell && !invalidBuy) {
+      checkAutoTelegramTrigger();
+      return;
+    }
+
+    lockedPlan.cw = callWallPrice;
+    lockedPlan.pw = putWallPrice;
+    lockedPlan.basis = currentBasis;
+
+    const spot = liveSpot;
+    const cwSpot = futuresToSpot(callWallPrice);
+    const pwSpot = futuresToSpot(putWallPrice);
+    const vwap = latestDVWAP || spot;
+    const flipSpot = futuresToSpot(dynamicFlip);
+    const emMaxSpot = latestSnapshot && latestSnapshot.max_1d ? futuresToSpot(Number(latestSnapshot.max_1d)) : NaN;
+    const emMinSpot = latestSnapshot && latestSnapshot.min_1d ? futuresToSpot(Number(latestSnapshot.min_1d)) : NaN;
+
+    // Collect valid resistance levels STRICTLY ABOVE liveSpot for SELL
+    const resistances = [cwSpot, vwap, emMaxSpot, flipSpot]
+      .filter(p => isFinite(p) && p >= spot + 1.5 && p <= spot + 60)
+      .sort((a, b) => a - b);
+
+    // Collect valid support levels STRICTLY BELOW liveSpot for BUY
+    const supports = [pwSpot, vwap, emMinSpot, flipSpot]
+      .filter(p => isFinite(p) && p <= spot - 1.5 && p >= spot - 60)
+      .sort((a, b) => b - a);
+
+    // --- SELL ZONE (Always above liveSpot, TP always below entry) ---
+    const sellAnchor = resistances.length ? resistances[0] : (spot + 5.5);
+    const sellHigh = rHalf(sellAnchor);
+    const sellLow = rHalf(Math.max(spot + 0.5, sellHigh - 2.5));
+    const sellSL = rHalf(sellHigh + 8.0);
+    const sellTP1 = rHalf(supports.length ? Math.min(sellLow - 6.0, supports[0]) : (sellLow - 10.0));
+    const sellTP2 = rHalf(Math.min(sellTP1 - 6.0, supports.length > 1 ? supports[1] : (sellTP1 - 12.0)));
+
+    // --- BUY ZONE (Always below liveSpot, TP always above entry) ---
+    const buyAnchor = supports.length ? supports[0] : (spot - 5.5);
+    const buyLow = rHalf(buyAnchor);
+    const buyHigh = rHalf(Math.min(spot - 0.5, buyLow + 2.5));
+    const buySL = rHalf(buyLow - 8.0);
+    const buyTP1 = rHalf(resistances.length ? Math.max(buyHigh + 6.0, resistances[0]) : (buyHigh + 10.0));
+    const buyTP2 = rHalf(Math.max(buyTP1 + 6.0, resistances.length > 1 ? resistances[1] : (buyTP1 + 12.0)));
+
+    lockedPlan.buy = { entryLow: buyLow, entryHigh: buyHigh, sl: buySL, tp1: buyTP1, tp2: buyTP2 };
+    lockedPlan.sell = { entryLow: sellLow, entryHigh: sellHigh, sl: sellSL, tp1: sellTP1, tp2: sellTP2 };
+
+    renderLockedPlanUI();
+    checkAutoTelegramTrigger();
   }
 
   function renderLockedPlanUI() {
@@ -1114,7 +1160,7 @@
       const r = await fetchWithTimeout('/api/otl-bubbles', {}, 8000), d = await r.json();
       if (!d.ok) { dot.classList.add('err'); txt.textContent = d.error || 'OTL Error'; return; }
       dot.classList.remove('err'); rawTrades = _extractListJS(d.trades, ['trades', 'data', 'results', 'items']); txt.textContent = `OTL ${rawTrades.length}`;
-      updateAutoBasisFromOTL(); // ✅ RE-LOCK ZERO-GAP BASIS IMMEDIATELY ON NEW TRADES
+      updateAutoBasisFromOTL();
       let buy = 0, sell = 0, hedge = 0;
       rawTrades.forEach(t => { const p = Number(t.premium)||0, g = classify(t).group; if (g==='BUY') buy+=p; else if (g==='SELL') sell+=p; else hedge+=p; });
       document.getElementById('kpiFlow').textContent = fmtP(buy + sell + hedge);
