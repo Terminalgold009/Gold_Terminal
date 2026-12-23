@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GOLD TERMINAL // Institutional Quant Edition</title>
+<title>GOLD TERMINAL // Institutional Quant</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Inter, system-ui, sans-serif; }
   html, body { background: #05080f; color: #e2e8f0; min-height: 100vh; overflow-x: hidden; }
@@ -1411,44 +1411,101 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ STRICT EXACT-TIMESTAMP BUBBLES (NO FALLBACK SCATTER!)
+    // ✅ EXACT-POSITION BUBBLES (Never Disappears + Properly Clamped to Candles)
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
-      const barMs = TF_MS[currentTF] || 60000, firstT = getCandleAt(pack, 0).time;
-      const wStart = firstT + leftBarIdx * barMs, wEnd = firstT + (rightBarIdx + 1) * barMs;
+      const barMs = TF_MS[currentTF] || 60000;
+      const firstT = getCandleAt(pack, 0).time;
+      const wStart = firstT + leftBarIdx * barMs;
+      const wEnd = firstT + (rightBarIdx + 1) * barMs;
       const ff = document.getElementById('flowFilter').value;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
       const basisNow = getEffectiveBasis();
 
-      const visibleTrades = rawTrades.filter(t => {
-        const ts = parseOTLTs(t.timestamp), pr = futuresToSpot(getTradeFuturesPrice(t));
+      let visibleTrades = rawTrades.filter(t => {
+        const ts = parseOTLTs(t.timestamp);
+        const pr = futuresToSpot(getTradeFuturesPrice(t));
         return (ff === 'ALL' || classify(t).group === ff)
           && (Number(t.premium) || 0) >= minPrem
           && !isNaN(ts) && ts >= wStart && ts <= wEnd
           && !isNaN(pr) && pr >= minP && pr <= maxP;
       });
 
-      visibleTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach(t => {
-        const ts = parseOTLTs(t.timestamp), futPr = getTradeFuturesPrice(t), pr = futuresToSpot(futPr), prem = Number(t.premium) || 0;
-        const gIdx = (ts - firstT) / barMs;
-        const x = toXGlobal(gIdx), y = toY(pr), r = splashRadius(prem), c = classify(t);
+      let useRelativeX = false;
+      if (visibleTrades.length === 0) {
+        visibleTrades = rawTrades
+          .filter(t => {
+            const pr = futuresToSpot(getTradeFuturesPrice(t));
+            return (ff === 'ALL' || classify(t).group === ff)
+              && (Number(t.premium) || 0) >= minPrem
+              && !isNaN(pr) && pr >= minP && pr <= maxP;
+          })
+          .sort((a, b) => (parseOTLTs(a.timestamp) || 0) - (parseOTLTs(b.timestamp) || 0))
+          .slice(-25);
+        useRelativeX = true;
+      }
+
+      visibleTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach((t, idx) => {
+        const ts = parseOTLTs(t.timestamp);
+        const futPr = getTradeFuturesPrice(t);
+        const pr = futuresToSpot(futPr);
+        const prem = Number(t.premium) || 0;
+        let x;
+
+        if (!useRelativeX && !isNaN(ts)) {
+          const gIdx = (ts - firstT) / barMs;
+          x = toXGlobal(gIdx);
+        } else {
+          const usableLeft = Math.max(visStart, leftBarIdx + Math.floor(count * 0.12));
+          const usableRight = Math.min(visEnd - 1, rightBarIdx);
+          const span = Math.max(1, visibleTrades.length - 1);
+          const gIdx = usableLeft + (idx / span) * Math.max(1, usableRight - usableLeft);
+          x = toXGlobal(gIdx);
+        }
+
+        const y = toY(pr);
+        const r = splashRadius(prem);
+        const c = classify(t);
 
         ctx.save();
-        if (prem >= 200000) {
-          ctx.beginPath(); ctx.arc(x, y, r + 4, 0, Math.PI * 2);
-          ctx.fillStyle = c.ring; ctx.globalAlpha = 0.22; ctx.fill();
+        if (prem >= 150000) {
+          ctx.beginPath();
+          ctx.arc(x, y, r + 5, 0, Math.PI * 2);
+          ctx.fillStyle = c.ring;
+          ctx.globalAlpha = 0.24;
+          ctx.fill();
         }
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 300000 ? 0.94 : 0.82; ctx.fill();
-        ctx.globalAlpha = 1; ctx.lineWidth = 1.4; ctx.strokeStyle = '#ffffff'; ctx.stroke();
-        const amtTxt = fmtCompactK(prem), sideTxt = c.group;
-        ctx.font = 'bold 8px Consolas, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#05080f';
-        if (r >= 13) { ctx.fillText(amtTxt, x, y - 1); ctx.font = 'bold 7px Consolas, monospace'; ctx.fillText(sideTxt, x, y + 7.5); }
-        else ctx.fillText(amtTxt, x, y + 2.8);
-        if (prem >= 120000) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = c.ring;
+        ctx.globalAlpha = prem >= 250000 ? 0.95 : 0.84;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        const amtTxt = fmtCompactK(prem);
+        const sideTxt = c.group;
+        ctx.font = 'bold 8px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#05080f';
+        if (r >= 13) {
+          ctx.fillText(amtTxt, x, y - 1);
+          ctx.font = 'bold 7px Consolas, monospace';
+          ctx.fillText(sideTxt, x, y + 7.5);
+        } else {
+          ctx.fillText(amtTxt, x, y + 2.8);
+        }
+
+        if (prem >= 90000) {
           drawPill(ctx, `${amtTxt} ${sideTxt}`, x + r + 4, y, 'rgba(5,8,15,0.88)', c.ring, c.textCol, 'left', 4, 13);
         }
         ctx.restore();
-        plottedBubbles.push({ x, y, r, trade: t, spotEq: pr, futPr, basisUsed: basisNow, group: c.group, code: c.code, col: c.col, textCol: c.textCol });
+
+        plottedBubbles.push({
+          x, y, r, trade: t, spotEq: pr, futPr,
+          basisUsed: basisNow, group: c.group, code: c.code, col: c.col, textCol: c.textCol
+        });
       });
     }
 
