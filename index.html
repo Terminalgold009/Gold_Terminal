@@ -606,7 +606,6 @@
     btn.classList.toggle('active-green', autoTGEnabled);
   }
 
-  // ✅ SAFE $8.0 SL BUFFER
   function lockTradePlan(force = false) {
     if (!liveSpot || !putWallPrice || !callWallPrice) return;
     const currentBasis = getEffectiveBasis();
@@ -630,7 +629,6 @@
 
   function updateTradePlanStrip() { lockTradePlan(false); }
 
-  // ✅ STRICT GATE FILTER + 30-MIN COOLDOWN (NO CONFLICT TRADES)
   function checkAutoTelegramTrigger() {
     if (!autoTGEnabled || !liveSpot || !lockedPlan.buy || !lockedPlan.sell) return;
     const now = Date.now();
@@ -752,10 +750,10 @@
   function classify(t) {
     const isCall = (t.instrument_class || '').toUpperCase() === 'C';
     const isLong = (t.side || '').toUpperCase() === 'LONG';
-    if (isLong && isCall) return { group: 'BUY', code: 'LC', ring: '#22c55e', core: '#16a34a', col: '#22c55e', textCol: '#4ade80', dir: 1 };
-    if (isLong && !isCall) return { group: 'SELL', code: 'LP', ring: '#ef4444', core: '#dc2626', col: '#ef4444', textCol: '#f87171', dir: -1 };
-    if (!isLong && !isCall) return { group: 'HEDGE', code: 'SP', ring: '#ff9900', core: '#ea580c', col: '#ff9900', textCol: '#ffb84d', dir: 1 };
-    return { group: 'HEDGE', code: 'SC', ring: '#ff9900', core: '#f97316', col: '#ff9900', textCol: '#ffb84d', dir: -1 };
+    if (isLong && isCall) return { group: 'BUY', code: 'LC', ring: '#4ade80', core: '#16a34a', col: '#22c55e', textCol: '#4ade80', dir: 1 };
+    if (isLong && !isCall) return { group: 'SELL', code: 'LP', ring: '#ff4500', core: '#dc2626', col: '#ef4444', textCol: '#f87171', dir: -1 };
+    if (!isLong && !isCall) return { group: 'HEDGE', code: 'SP', ring: '#84cc16', core: '#65a30d', col: '#84cc16', textCol: '#a3e635', dir: 1 };
+    return { group: 'HEDGE', code: 'SC', ring: '#ff5722', core: '#ea580c', col: '#ff5722', textCol: '#fb923c', dir: -1 };
   }
 
   function fmtP(v) {
@@ -1130,7 +1128,7 @@
     return items;
   }
 
-  function splashRadius(prem) { return Math.max(6.5, Math.min(26, Math.sqrt(Math.max(prem, 0) / 800000) * 23)); }
+  function splashRadius(prem) { return Math.max(4.5, Math.min(20, Math.sqrt(Math.max(prem, 0) / 800000) * 18)); }
 
   function ensureBaseCache(eo) {
     const prevLen = rawCandles.length - 1, key = `${currentTF}|${closedVersion}|${prevLen}|${rawCandles[0]?.time||0}|${rawCandles[prevLen]?.time||0}`;
@@ -1421,7 +1419,7 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ ALWAYS SHOW PREVIOUS BUBBLES ON LIVE CHART
+    // ✅ STRICT EXACT-TIME & EXACT-PRICE BUBBLE PLOT (NO OLD ORDERS ON LIVE CANDLES)
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000;
       const firstT = getCandleAt(pack, 0).time;
@@ -1431,7 +1429,7 @@
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
       const basisNow = getEffectiveBasis();
 
-      let exactTrades = rawTrades.filter(t => {
+      const exactTrades = rawTrades.filter(t => {
         const ts = parseOTLTs(t.timestamp);
         const pr = futuresToSpot(getTradeFuturesPrice(t));
         return (ff === 'ALL' || classify(t).group === ff)
@@ -1440,74 +1438,35 @@
           && !isNaN(pr) && pr >= minP && pr <= maxP;
       });
 
-      let fallbackMode = false;
-      if (exactTrades.length < 3) {
-        exactTrades = rawTrades
-          .filter(t => {
-            const pr = futuresToSpot(getTradeFuturesPrice(t));
-            return (ff === 'ALL' || classify(t).group === ff)
-              && (Number(t.premium) || 0) >= minPrem
-              && !isNaN(pr) && pr >= minP && pr <= maxP;
-          })
-          .sort((a, b) => (parseOTLTs(a.timestamp) || 0) - (parseOTLTs(b.timestamp) || 0))
-          .slice(-20);
-        fallbackMode = true;
-      }
-
-      exactTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach((t, idx) => {
+      exactTrades.sort((a, b) => (Number(b.premium) || 0) - (Number(a.premium) || 0)).forEach(t => {
         const ts = parseOTLTs(t.timestamp);
         const futPr = getTradeFuturesPrice(t);
         const pr = futuresToSpot(futPr);
         const prem = Number(t.premium) || 0;
-        let x;
-
-        if (!fallbackMode && !isNaN(ts)) {
-          const gIdx = Math.floor((ts - firstT) / barMs);
-          x = toXGlobal(gIdx);
-        } else {
-          const usableLeft = Math.max(visStart, leftBarIdx + Math.floor(count * 0.14));
-          const usableRight = Math.min(visEnd - 1, rightBarIdx - Math.floor(count * 0.06));
-          const span = Math.max(1, exactTrades.length - 1);
-          x = toXGlobal(usableLeft + (idx / span) * Math.max(1, usableRight - usableLeft));
-        }
-
+        const gIdx = Math.floor((ts - firstT) / barMs);
+        const x = toXGlobal(gIdx);
         const y = toY(pr);
         const r = splashRadius(prem);
         const c = classify(t);
 
         ctx.save();
-        if (prem >= 150000) {
-          ctx.beginPath();
-          ctx.arc(x, y, r + 5, 0, Math.PI * 2);
-          ctx.fillStyle = c.ring;
-          ctx.globalAlpha = 0.24;
-          ctx.fill();
-        }
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = c.ring;
-        ctx.globalAlpha = prem >= 250000 ? 0.95 : 0.84;
+        ctx.globalAlpha = prem >= 250000 ? 0.92 : 0.85;
         ctx.fill();
         ctx.globalAlpha = 1;
-        ctx.lineWidth = 1.4;
-        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.0;
+        ctx.strokeStyle = '#000000';
         ctx.stroke();
 
-        const amtTxt = fmtCompactK(prem);
-        const sideTxt = c.group;
-        ctx.font = 'bold 8px Consolas, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#05080f';
-        if (r >= 13) {
-          ctx.fillText(amtTxt, x, y - 1);
-          ctx.font = 'bold 7px Consolas, monospace';
-          ctx.fillText(sideTxt, x, y + 7.5);
-        } else {
-          ctx.fillText(amtTxt, x, y + 2.8);
-        }
-
-        if (prem >= 90000) {
-          drawPill(ctx, `${amtTxt} ${sideTxt}`, x + r + 4, y, 'rgba(5,8,15,0.88)', c.ring, c.textCol, 'left', 4, 13);
+        // Inner crisp ring like institutional footprint chart
+        if (r >= 9) {
+          ctx.beginPath();
+          ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
         }
         ctx.restore();
 
@@ -1546,7 +1505,6 @@
     }
   }
 
-  // ✅ FREE X+Y DRAG WITHOUT SHIFT KEY
   const cv = document.getElementById('chartCanvas'), tt = document.getElementById('tt');
   cv.addEventListener('mousedown', e => {
     const rect = cv.getBoundingClientRect(); dragStartX = e.clientX; dragStartY = e.clientY; dragMoved = false; tt.style.display = 'none';
