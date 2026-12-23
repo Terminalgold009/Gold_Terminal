@@ -1413,7 +1413,7 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ STRICT EXACT-TIMESTAMP + EXACT SPOT-EQ BUBBLES (Aligned to Real Candles)
+    // ✅ EXACT-TIMESTAMP BUBBLES + SMART 1M FALLBACK (Never Empty)
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000;
       const firstT = getCandleAt(pack, 0).time;
@@ -1423,7 +1423,7 @@
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
       const basisNow = getEffectiveBasis();
 
-      const exactTrades = rawTrades.filter(t => {
+      let exactTrades = rawTrades.filter(t => {
         const ts = parseOTLTs(t.timestamp);
         const pr = futuresToSpot(getTradeFuturesPrice(t));
         return (ff === 'ALL' || classify(t).group === ff)
@@ -1432,15 +1432,37 @@
           && !isNaN(pr) && pr >= minP && pr <= maxP;
       });
 
-      exactTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach(t => {
+      let fallbackMode = false;
+      if (exactTrades.length === 0) {
+        exactTrades = rawTrades
+          .filter(t => {
+            const pr = futuresToSpot(getTradeFuturesPrice(t));
+            return (ff === 'ALL' || classify(t).group === ff)
+              && (Number(t.premium) || 0) >= minPrem
+              && !isNaN(pr) && pr >= minP && pr <= maxP;
+          })
+          .sort((a, b) => (parseOTLTs(a.timestamp) || 0) - (parseOTLTs(b.timestamp) || 0))
+          .slice(-20);
+        fallbackMode = true;
+      }
+
+      exactTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach((t, idx) => {
         const ts = parseOTLTs(t.timestamp);
         const futPr = getTradeFuturesPrice(t);
         const pr = futuresToSpot(futPr);
         const prem = Number(t.premium) || 0;
+        let x;
 
-        // Snap strictly to the exact candle index
-        const gIdx = Math.floor((ts - firstT) / barMs);
-        const x = toXGlobal(gIdx);
+        if (!fallbackMode && !isNaN(ts)) {
+          const gIdx = Math.floor((ts - firstT) / barMs);
+          x = toXGlobal(gIdx);
+        } else {
+          const usableLeft = Math.max(visStart, leftBarIdx + Math.floor(count * 0.16));
+          const usableRight = Math.min(visEnd - 1, rightBarIdx);
+          const span = Math.max(1, exactTrades.length - 1);
+          x = toXGlobal(usableLeft + (idx / span) * Math.max(1, usableRight - usableLeft));
+        }
+
         const y = toY(pr);
         const r = splashRadius(prem);
         const c = classify(t);
