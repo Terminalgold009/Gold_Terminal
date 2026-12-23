@@ -504,10 +504,6 @@
   }
 
   function getBDDayKey(tsMs) { return new Date(tsMs + BD_OFFSET_MS).toISOString().slice(0, 10); }
-  function getBDDayStartMs(refTsMs = Date.now()) {
-    const d = new Date(refTsMs + BD_OFFSET_MS);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - BD_OFFSET_MS;
-  }
 
   function parseOTLTs(raw) {
     if (raw === null || raw === undefined || raw === '') return NaN;
@@ -576,7 +572,7 @@
   let drawPending = false, kpiTimer = null, pendingKpiPrice = null;
   let tapeRows = [], lastTapeRender = 0, lastLadderRender = 0, latestDVWAP = null;
   let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, depthInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
-  let closedVersion = 1, baseCache = null, vpCache = null, vpCacheKey = '', vpBuiltAt = 0;
+  let closedVersion = 1, baseCache = null, vpCacheKey = '';
   let viewCount = DEFAULT_VIEW_COUNT, viewOffset = -10, priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
   let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
@@ -1455,40 +1451,45 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ M1 চার্টে লাইভ বাবল ফিক্স (সবসময় সঠিক ক্যান্ডেল ও প্রাইসে)
-    if (OPTS.otl && candles.length > 0) {
+    // ✅ M1 চার্টে লাইভ বাবল ফিক্স (টাইমজোন বা পুরোনো ডাটা থাকলেও দেখাবে)
+    if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000, firstT = getCandleAt(pack, 0).time;
       const wStart = firstT + leftBarIdx * barMs, wEnd = firstT + (rightBarIdx + 1) * barMs;
-      const ff = document.getElementById('flowFilter').value, minPrem = Number(document.getElementById('minPrem').value) || 0;
+      const ff = document.getElementById('flowFilter').value;
+      const minPrem = Number(document.getElementById('minPrem').value) || 0;
 
-      // ১. প্রথমে যেসব বাবল এই M1 উইন্ডোর সময়ের ভেতরে পড়ে সেগুলো নেই
+      // ১. প্রথমে বর্তমান M1 উইন্ডোর সময়ের ভেতরের বাবল খুঁজি
       let visibleTrades = rawTrades.filter(t => {
         const ts = parseOTLTs(t.timestamp), pr = futuresToSpot(getTradeFuturesPrice(t));
-        return (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem && !isNaN(ts) && ts >= wStart && ts <= wEnd && !isNaN(pr) && pr >= minP && pr <= maxP;
+        return (ff === 'ALL' || classify(t).group === ff)
+          && (Number(t.premium) || 0) >= minPrem
+          && !isNaN(ts) && ts >= wStart && ts <= wEnd
+          && !isNaN(pr) && pr >= minP && pr <= maxP;
       });
 
-      // ২. যদি M1-এর টাইম উইন্ডোতে কোনো বাবল না মেলে (টাইমজোন বা পুরোনো ট্রেডের কারণে), তবে সাম্প্রতিক ১৫টি বাবল ডানদিকের ক্যান্ডেলে দেখাবে
+      // ২. যদি ১৯ ডিসেম্বরের মতো পুরোনো ট্রেড হওয়ায় ১টিও না মেলে, তবে চার্টের প্রাইস রেঞ্জের ভেতরের সর্বশেষ ২০টি বাবল দেখাই
       const fallbackMode = visibleTrades.length === 0;
       if (fallbackMode) {
         visibleTrades = rawTrades
-          .filter(t => (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem)
-          .slice(-15);
+          .filter(t => {
+            const pr = futuresToSpot(getTradeFuturesPrice(t));
+            return (ff === 'ALL' || classify(t).group === ff)
+              && (Number(t.premium) || 0) >= minPrem
+              && !isNaN(pr) && pr >= minP && pr <= maxP;
+          })
+          .slice(-20);
       }
 
       visibleTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach((t, idx) => {
         const ts = parseOTLTs(t.timestamp), futPr = getTradeFuturesPrice(t), pr = futuresToSpot(futPr), prem = Number(t.premium) || 0;
-        if (isNaN(pr) || pr < minP || pr > maxP) return;
-
         let x;
         if (!fallbackMode && !isNaN(ts)) {
           const gIdx = (ts - firstT) / barMs;
           x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
         } else {
-          // সর্বশেষ ১৫টি ক্যান্ডেলের ওপর সাজিয়ে বসাবে
-          const gIdx = rightBarIdx - Math.min(idx * 2, count - 5);
+          const gIdx = rightBarIdx - Math.min(idx * 3, count - 6);
           x = toXGlobal(gIdx);
         }
-
         const y = toY(pr), r = splashRadius(prem), c = classify(t);
 
         ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
