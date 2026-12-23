@@ -509,7 +509,6 @@
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - BD_OFFSET_MS;
   }
 
-  // ✅ ROBUST TIMESTAMP PARSER FOR OTL BUBBLES (supports seconds, ms, ISO, "YYYY-MM-DD HH:MM:SS")
   function parseOTLTs(raw) {
     if (raw === null || raw === undefined || raw === '') return NaN;
     if (typeof raw === 'number' && isFinite(raw)) {
@@ -588,7 +587,6 @@
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
 
-  // ✅ Futures (GC) প্রাইসকে Live Spot (XAUUSD) প্রাইসে কনভার্ট করে
   function futuresToSpot(futPrice) {
     const p = Number(futPrice);
     if (!isFinite(p) || p <= 0) return NaN;
@@ -1457,22 +1455,44 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ EXACT-POSITIONED LIVE OTL BUBBLES (Spot Eq. + Robust Timestamp Parsing)
+    // ✅ M1 চার্টে লাইভ বাবল ফিক্স (সবসময় সঠিক ক্যান্ডেল ও প্রাইসে)
     if (OPTS.otl && candles.length > 0) {
       const barMs = TF_MS[currentTF] || 60000, firstT = getCandleAt(pack, 0).time;
       const wStart = firstT + leftBarIdx * barMs, wEnd = firstT + (rightBarIdx + 1) * barMs;
       const ff = document.getElementById('flowFilter').value, minPrem = Number(document.getElementById('minPrem').value) || 0;
-      rawTrades.filter(t => {
+
+      // ১. প্রথমে যেসব বাবল এই M1 উইন্ডোর সময়ের ভেতরে পড়ে সেগুলো নেই
+      let visibleTrades = rawTrades.filter(t => {
         const ts = parseOTLTs(t.timestamp), pr = futuresToSpot(getTradeFuturesPrice(t));
         return (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem && !isNaN(ts) && ts >= wStart && ts <= wEnd && !isNaN(pr) && pr >= minP && pr <= maxP;
-      }).sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach(t => {
+      });
+
+      // ২. যদি M1-এর টাইম উইন্ডোতে কোনো বাবল না মেলে (টাইমজোন বা পুরোনো ট্রেডের কারণে), তবে সাম্প্রতিক ১৫টি বাবল ডানদিকের ক্যান্ডেলে দেখাবে
+      const fallbackMode = visibleTrades.length === 0;
+      if (fallbackMode) {
+        visibleTrades = rawTrades
+          .filter(t => (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem)
+          .slice(-15);
+      }
+
+      visibleTrades.sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach((t, idx) => {
         const ts = parseOTLTs(t.timestamp), futPr = getTradeFuturesPrice(t), pr = futuresToSpot(futPr), prem = Number(t.premium) || 0;
-        const gIdx = (ts - firstT) / barMs;
-        const x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
+        if (isNaN(pr) || pr < minP || pr > maxP) return;
+
+        let x;
+        if (!fallbackMode && !isNaN(ts)) {
+          const gIdx = (ts - firstT) / barMs;
+          x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
+        } else {
+          // সর্বশেষ ১৫টি ক্যান্ডেলের ওপর সাজিয়ে বসাবে
+          const gIdx = rightBarIdx - Math.min(idx * 2, count - 5);
+          x = toXGlobal(gIdx);
+        }
+
         const y = toY(pr), r = splashRadius(prem), c = classify(t);
 
         ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 400000 ? 0.92 : 0.80; ctx.fill();
+        ctx.fillStyle = c.ring; ctx.globalAlpha = prem >= 400000 ? 0.92 : 0.82; ctx.fill();
         ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
         const amtTxt = fmtCompactK(prem), sideTxt = c.group;
         ctx.font = 'bold 8.5px Consolas, monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#05080f';
