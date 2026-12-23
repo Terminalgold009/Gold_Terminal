@@ -406,7 +406,7 @@
               <option value="SELL">SELL (LP)</option>
               <option value="HEDGE">HEDGE (SP/SC)</option>
             </select>
-            <input type="number" id="minPrem" value="150000" step="50000" style="width:86px" onchange="scheduleDraw()" title="Min OTL Premium $" />
+            <input type="number" id="minPrem" value="25000" step="25000" style="width:86px" onchange="scheduleDraw()" title="Min OTL Premium $" />
           </div>
         </div>
         <div class="legend mono">
@@ -509,6 +509,25 @@
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - BD_OFFSET_MS;
   }
 
+  // ✅ ROBUST TIMESTAMP PARSER FOR OTL BUBBLES (supports seconds, ms, ISO, "YYYY-MM-DD HH:MM:SS")
+  function parseOTLTs(raw) {
+    if (raw === null || raw === undefined || raw === '') return NaN;
+    if (typeof raw === 'number' && isFinite(raw)) {
+      return raw < 1e12 ? raw * 1000 : raw;
+    }
+    const s = String(raw).trim();
+    if (!s) return NaN;
+    if (/^\d+(\.\d+)?$/.test(s)) {
+      const n = Number(s);
+      return n < 1e12 ? n * 1000 : n;
+    }
+    const iso = s.includes('T') ? s : s.replace(' ', 'T');
+    let ms = Date.parse(iso);
+    if (!isNaN(ms)) return ms;
+    ms = Date.parse(iso + 'Z');
+    return isNaN(ms) ? NaN : ms;
+  }
+
   async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -550,7 +569,6 @@
   let liveFlowPulse = true;
   const candleFlowPulse = new Map();
 
-  // 🔒 LOCKED ENTRY PLAN & AUTO TELEGRAM STATE
   let lockedPlan = { buy: null, sell: null, cw: null, pw: null, basis: null };
   let autoTGEnabled = true;
   let lastAutoSentKey = '';
@@ -570,12 +588,17 @@
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
 
-  // Futures (GC) প্রাইসকে Live Spot (XAUUSD) প্রাইসে কনভার্ট করে
+  // ✅ Futures (GC) প্রাইসকে Live Spot (XAUUSD) প্রাইসে কনভার্ট করে
   function futuresToSpot(futPrice) {
     const p = Number(futPrice);
-    if (!isFinite(p) || p <= 0) return p;
+    if (!isFinite(p) || p <= 0) return NaN;
     if (cmePrice !== null && liveSpot !== null) return p - (cmePrice - liveSpot);
     return p;
+  }
+
+  function getTradeFuturesPrice(t) {
+    const p = parseFloat(t.underlying_price ?? t.spot_price ?? t.price ?? t.cme_gold_price ?? 0);
+    return (isFinite(p) && p > 0) ? p : NaN;
   }
 
   function toggleAutoTG() {
@@ -585,7 +608,6 @@
     btn.classList.toggle('active-green', autoTGEnabled);
   }
 
-  // Entry প্রাইস লকড থাকবে: প্রতি সেকেন্ডে আর নড়বে না
   function lockTradePlan(force = false) {
     if (!liveSpot || !putWallPrice || !callWallPrice) return;
     const currentBasis = (cmePrice !== null && liveSpot !== null) ? (cmePrice - liveSpot) : (lockedPlan.basis || 0);
@@ -604,20 +626,8 @@
     const cwSpot = Math.round((callWallPrice - currentBasis) * 2) / 2;
     const vwap = Math.round(((latestDVWAP || liveSpot || ((pwSpot + cwSpot) / 2))) * 2) / 2;
 
-    lockedPlan.buy = {
-      entryLow: pwSpot,
-      entryHigh: pwSpot + 3.0,
-      sl: pwSpot - 4.0,
-      tp1: vwap,
-      tp2: cwSpot
-    };
-    lockedPlan.sell = {
-      entryLow: cwSpot - 3.0,
-      entryHigh: cwSpot,
-      sl: cwSpot + 4.0,
-      tp1: vwap,
-      tp2: pwSpot
-    };
+    lockedPlan.buy = { entryLow: pwSpot, entryHigh: pwSpot + 3.0, sl: pwSpot - 4.0, tp1: vwap, tp2: cwSpot };
+    lockedPlan.sell = { entryLow: cwSpot - 3.0, entryHigh: cwSpot, sl: cwSpot + 4.0, tp1: vwap, tp2: pwSpot };
 
     renderLockedPlanUI();
     checkAutoTelegramTrigger();
@@ -632,32 +642,20 @@
       `Entry: <b>$${s.entryLow.toFixed(1)}–$${s.entryHigh.toFixed(1)}</b> · SL: <b>$${s.sl.toFixed(1)}</b> · TP1: <b>$${s.tp1.toFixed(1)}</b> · TP2: <b>$${s.tp2.toFixed(1)}</b>`;
   }
 
-  function updateTradePlanStrip() {
-    lockTradePlan(false);
-  }
+  function updateTradePlanStrip() { lockTradePlan(false); }
 
-  // লাইভ প্রাইস লকড BUY বা SELL জোনে ঢুকলে অটোমেটিক @GoldFXZbot-এ মেসেজ + চার্ট পাঠাবে
   function checkAutoTelegramTrigger() {
     if (!autoTGEnabled || !liveSpot || !lockedPlan.buy || !lockedPlan.sell) return;
     const now = Date.now();
-    // Anti-spam: ১০ মিনিটের মধ্যে একই সিগন্যাল বারবার যাবে না
     if (now - lastAutoSentTs < 10 * 60 * 1000) return;
 
     const b = lockedPlan.buy, s = lockedPlan.sell;
     if (liveSpot >= b.entryLow && liveSpot <= b.entryHigh) {
       const key = `BUY_${b.entryLow.toFixed(1)}`;
-      if (key !== lastAutoSentKey) {
-        lastAutoSentKey = key;
-        lastAutoSentTs = now;
-        sendLockedPlanToTG('BUY', true);
-      }
+      if (key !== lastAutoSentKey) { lastAutoSentKey = key; lastAutoSentTs = now; sendLockedPlanToTG('BUY', true); }
     } else if (liveSpot >= s.entryLow && liveSpot <= s.entryHigh) {
       const key = `SELL_${s.entryHigh.toFixed(1)}`;
-      if (key !== lastAutoSentKey) {
-        lastAutoSentKey = key;
-        lastAutoSentTs = now;
-        sendLockedPlanToTG('SELL', true);
-      }
+      if (key !== lastAutoSentKey) { lastAutoSentKey = key; lastAutoSentTs = now; sendLockedPlanToTG('SELL', true); }
     }
   }
 
@@ -775,7 +773,6 @@
     }).join('');
   }
 
-  // HEDGE = Orange (#ff9900), BUY = Green (#22c55e), SELL = Red (#ef4444)
   function classify(t) {
     const isCall = (t.instrument_class || '').toUpperCase() === 'C';
     const isLong = (t.side || '').toUpperCase() === 'LONG';
@@ -925,8 +922,8 @@
     const cols = ['timestamp', 'symbol', 'instrument_class', 'side', 'code', 'strike', 'size', 'premium', 'futures_price', 'spot_eq_price'];
     const lines = [cols.join(',')];
     rawTrades.forEach(t => {
-      const c = classify(t), fp = parseFloat(t.underlying_price), sp = isNaN(fp) ? '' : futuresToSpot(fp).toFixed(2);
-      lines.push([`"${(t.timestamp||'').replace(/"/g,'""')}"`, `"${(t.symbol||'GC').replace(/"/g,'""')}"`, `"${(t.instrument_class||'').replace(/"/g,'""')}"`, `"${(t.side||'').replace(/"/g,'""')}"`, c.code, t.strike??'', t.size??'', t.premium??'', t.underlying_price??'', sp].join(','));
+      const c = classify(t), fp = getTradeFuturesPrice(t), sp = isNaN(fp) ? '' : futuresToSpot(fp).toFixed(2);
+      lines.push([`"${(t.timestamp||'').toString().replace(/"/g,'""')}"`, `"${(t.symbol||'GC').replace(/"/g,'""')}"`, `"${(t.instrument_class||'').replace(/"/g,'""')}"`, `"${(t.side||'').replace(/"/g,'""')}"`, c.code, t.strike??'', t.size??'', t.premium??'', fp||'', sp].join(','));
     });
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url;
@@ -977,7 +974,7 @@
       const byCode = { LC: {}, SC: {}, LP: {}, SP: {} };
       rawTrades.forEach(t => {
         const prem = Number(t.premium) || 0, lots = Number(t.size) || 0, strike = parseFloat(t.strike || 0), cls = classify(t);
-        const ts = new Date(t.timestamp).getTime(), ageMin = isNaN(ts) ? 9999 : (nowMs - ts) / 60000;
+        const ts = parseOTLTs(t.timestamp), ageMin = isNaN(ts) ? 9999 : (nowMs - ts) / 60000;
         if (cls.code === 'LC' || cls.code === 'SC') callPrem += prem; else putPrem += prem;
         if (strike > 0 && strike < 8000) { if (!byCode[cls.code][strike]) byCode[cls.code][strike] = { prem: 0, lots: 0 }; byCode[cls.code][strike].prem += prem; byCode[cls.code][strike].lots += lots; }
         if (strike > 0 ? Math.abs(strike - refPrice) <= 45 : true) { if (cls.dir > 0) ntmBull += prem; else ntmBear += prem; }
@@ -1199,7 +1196,7 @@
     return items;
   }
 
-  function splashRadius(prem) { return Math.max(8.5, Math.min(26, Math.sqrt(Math.max(prem, 0) / 1000000) * 26)); }
+  function splashRadius(prem) { return Math.max(7.5, Math.min(26, Math.sqrt(Math.max(prem, 0) / 800000) * 24)); }
 
   function ensureBaseCache(eo) {
     const prevLen = rawCandles.length - 1, key = `${currentTF}|${closedVersion}|${prevLen}|${rawCandles[0]?.time||0}|${rawCandles[prevLen]?.time||0}`;
@@ -1287,7 +1284,6 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // ✅ SESSION VOLUME PROFILES LOCKED AT THEIR TRUE START POSITION
     if (OPTS.profile && totalLen > 0) {
       const vpType = document.getElementById('vpType').value;
       const vpRowNum = parseInt(document.getElementById('vpRows').value, 10) || 70;
@@ -1309,11 +1305,7 @@
         });
         Object.values(groups).forEach(g => {
           if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 3) return;
-          const xStart = toXGlobal(g.startIdx);
-          const xEnd = toXGlobal(g.endIdx);
-          const trueSessW = Math.max(24, xEnd - xStart);
-          const maxBarW = Math.min(180, trueSessW * 0.58);
-
+          const xStart = toXGlobal(g.startIdx), xEnd = toXGlobal(g.endIdx), trueSessW = Math.max(24, xEnd - xStart), maxBarW = Math.min(180, trueSessW * 0.58);
           const lo = Math.min(...g.candles.map(c=>c.low)), hi = Math.max(...g.candles.map(c=>c.high));
           const rowsCount = Math.min(60, Math.max(28, vpRowNum)), step = Math.max(0.4, hi-lo) / rowsCount;
           const rows = Array.from({ length: rowsCount }, (_, i) => ({ idx: i, pMid: lo + (i + 0.5) * step, vol: 0, buyVol: 0, sellVol: 0 }));
@@ -1328,7 +1320,6 @@
           while (vaSum < totalVol * 0.70 && (lowIdx > 0 || highIdx < rowsCount - 1)) {
             if ((highIdx<rowsCount-1?rows[highIdx+1].vol:-1) >= (lowIdx>0?rows[lowIdx-1].vol:-1)) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
           }
-
           ctx.save();
           ctx.strokeStyle = g.def.anchor; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(xStart, PAD_T); ctx.lineTo(xStart, PAD_T + mainH); ctx.stroke();
           ctx.fillStyle = g.def.anchor; ctx.globalAlpha = 0.03; ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
@@ -1354,7 +1345,6 @@
       }
     }
 
-    // CLEAR LOCKED BUY / SELL ENTRY ZONE BANDS ON CHART
     if (lockedPlan.buy && lockedPlan.buy.entryHigh >= minP && lockedPlan.buy.entryLow <= maxP) {
       ctx.fillStyle = 'rgba(34,197,94,0.09)';
       ctx.fillRect(PAD_L, toY(lockedPlan.buy.entryHigh), plotW, Math.max(6, toY(lockedPlan.buy.entryLow) - toY(lockedPlan.buy.entryHigh)));
@@ -1396,7 +1386,6 @@
       candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
 
-    // CANDLESTICKS
     let bodyW = Math.max(3, Math.min(11, Math.floor(stepX * 0.62))); if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
     candles.forEach((c, i) => {
@@ -1407,7 +1396,6 @@
       plottedCandles.push({ cx, halfW: Math.max(3, stepX * 0.5), candle: c });
     });
 
-    // LIVE BUYER / SELLER PULSE
     if (liveFlowPulse) {
       const nowMs = Date.now();
       candles.forEach((c, i) => {
@@ -1428,14 +1416,13 @@
       });
     }
 
-    // ✅ BRIGHT LEFT VOLUME + DELTA ZONES WITH EXPLICIT (+K / -M) DELTA
     if (OPTS.otlZone) {
       const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
       const ff = document.getElementById('flowFilter').value;
       const bins = {};
       rawTrades.forEach(t => {
-        const prem = Number(t.premium) || 0, pr = futuresToSpot(parseFloat(t.underlying_price));
+        const prem = Number(t.premium) || 0, pr = futuresToSpot(getTradeFuturesPrice(t));
         if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
         const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
         const key = Math.floor(pr / binSize) * binSize;
@@ -1452,13 +1439,9 @@
         if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.75)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
         if (wH > 0.5) { ctx.fillStyle = 'rgba(255,153,0,0.80)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
         if (h >= 9 && b.total >= maxTotal * 0.15) {
-          const delta = b.buy - b.sell;
-          const totTxt = fmtCompactK(b.total);
-          const delTxt = `(${fmtSignedCompactK(delta)})`;
-          ctx.font = 'bold 8.5px Consolas, monospace';
-          const ty = yTop + h / 2 + 3;
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillText(totTxt, xCur + 3, ty);
+          const delta = b.buy - b.sell, totTxt = fmtCompactK(b.total), delTxt = `(${fmtSignedCompactK(delta)})`;
+          ctx.font = 'bold 8.5px Consolas, monospace'; const ty = yTop + h / 2 + 3;
+          ctx.fillStyle = '#f8fafc'; ctx.fillText(totTxt, xCur + 3, ty);
           const twTot = ctx.measureText(totTxt).width;
           ctx.fillStyle = delta > 0 ? '#4ade80' : (delta < 0 ? '#f87171' : '#fbbf24');
           ctx.fillText(delTxt, xCur + 6 + twTot, ty);
@@ -1474,17 +1457,17 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // OTL BUBBLES (Spot Eq.)
+    // ✅ EXACT-POSITIONED LIVE OTL BUBBLES (Spot Eq. + Robust Timestamp Parsing)
     if (OPTS.otl && candles.length > 0) {
       const barMs = TF_MS[currentTF] || 60000, firstT = getCandleAt(pack, 0).time;
       const wStart = firstT + leftBarIdx * barMs, wEnd = firstT + (rightBarIdx + 1) * barMs;
       const ff = document.getElementById('flowFilter').value, minPrem = Number(document.getElementById('minPrem').value) || 0;
       rawTrades.filter(t => {
-        const ts = new Date(t.timestamp).getTime(), pr = futuresToSpot(parseFloat(t.underlying_price));
+        const ts = parseOTLTs(t.timestamp), pr = futuresToSpot(getTradeFuturesPrice(t));
         return (ff === 'ALL' || classify(t).group === ff) && (Number(t.premium) || 0) >= minPrem && !isNaN(ts) && ts >= wStart && ts <= wEnd && !isNaN(pr) && pr >= minP && pr <= maxP;
       }).sort((a, b) => (Number(a.premium) || 0) - (Number(b.premium) || 0)).forEach(t => {
-        const ts = new Date(t.timestamp).getTime(), futPr = parseFloat(t.underlying_price), pr = futuresToSpot(futPr), prem = Number(t.premium) || 0;
-        const gIdx = Math.round((ts - firstT) / barMs);
+        const ts = parseOTLTs(t.timestamp), futPr = getTradeFuturesPrice(t), pr = futuresToSpot(futPr), prem = Number(t.premium) || 0;
+        const gIdx = (ts - firstT) / barMs;
         const x = (gIdx >= leftBarIdx && gIdx <= rightBarIdx) ? toXGlobal(gIdx) : (PAD_L + ((ts - wStart) / Math.max(wEnd - wStart, 1)) * plotW);
         const y = toY(pr), r = splashRadius(prem), c = classify(t);
 
@@ -1554,7 +1537,7 @@
     const hit = [...plottedBubbles].reverse().find(b => Math.hypot(mouseX - b.x, mouseY - b.y) <= b.r + 5);
     if (hit) {
       const t = hit.trade; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-240, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-130, e.clientY+14)+'px';
-      const tsMs = new Date(t.timestamp).getTime(), tsTxt = isNaN(tsMs) ? (t.timestamp||'') : formatBDDateTime(tsMs);
+      const tsMs = parseOTLTs(t.timestamp), tsTxt = isNaN(tsMs) ? (t.timestamp||'') : formatBDDateTime(tsMs);
       tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b> (GC: $${hit.futPr.toFixed(2)})<br>${tsTxt}`;
       return;
     }
