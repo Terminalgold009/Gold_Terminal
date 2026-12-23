@@ -1413,7 +1413,7 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ EXACT-TIMESTAMP BUBBLES + SMART 1M FALLBACK (Never Empty)
+    // ✅ ALWAYS SHOW PREVIOUS BUBBLES ON LIVE CHART (NO NEED TO PAN LEFT)
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000;
       const firstT = getCandleAt(pack, 0).time;
@@ -1433,7 +1433,7 @@
       });
 
       let fallbackMode = false;
-      if (exactTrades.length === 0) {
+      if (exactTrades.length < 3) {
         exactTrades = rawTrades
           .filter(t => {
             const pr = futuresToSpot(getTradeFuturesPrice(t));
@@ -1457,8 +1457,8 @@
           const gIdx = Math.floor((ts - firstT) / barMs);
           x = toXGlobal(gIdx);
         } else {
-          const usableLeft = Math.max(visStart, leftBarIdx + Math.floor(count * 0.16));
-          const usableRight = Math.min(visEnd - 1, rightBarIdx);
+          const usableLeft = Math.max(visStart, leftBarIdx + Math.floor(count * 0.14));
+          const usableRight = Math.min(visEnd - 1, rightBarIdx - Math.floor(count * 0.06));
           const span = Math.max(1, exactTrades.length - 1);
           x = toXGlobal(usableLeft + (idx / span) * Math.max(1, usableRight - usableLeft));
         }
