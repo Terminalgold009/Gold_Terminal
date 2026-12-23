@@ -553,6 +553,7 @@
   let priceOffset = 0, offsetInitialized = false, pendingOffsetJump = null;
   let manualOffset = parseFloat(localStorage.getItem('gold_mt5_offset') || '0') || 0;
   let manualBasisAdj = parseFloat(localStorage.getItem('gold_basis_adj') || '0') || 0;
+  let autoBasisFromOTL = null; // ✅ ZERO-GAP AUTO BASIS FROM LIVE OTL TRADES
   let rawTrades = [], depthBids = [], depthAsks = [], plottedBubbles = [], plottedCandles = [];
   let klineWS = null, tradeWS = null, klineSeq = 0, isLoadingKlines = false, lastAggTradeTs = 0;
 
@@ -576,9 +577,25 @@
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
 
+  // ✅ ZERO-GAP AUTO BASIS: Always uses real-time OTL futures price minus liveSpot
   function getEffectiveBasis() {
+    if (autoBasisFromOTL !== null && isFinite(autoBasisFromOTL)) {
+      return autoBasisFromOTL + manualBasisAdj;
+    }
     const autoGap = (cmePrice !== null && liveSpot !== null) ? (cmePrice - liveSpot) : 0;
     return autoGap + manualBasisAdj;
+  }
+
+  function updateAutoBasisFromOTL() {
+    if (!liveSpot || !rawTrades.length) return;
+    const latest = [...rawTrades]
+      .filter(t => getTradeFuturesPrice(t) > 0 && !isNaN(parseOTLTs(t.timestamp)))
+      .sort((a, b) => parseOTLTs(b.timestamp) - parseOTLTs(a.timestamp))[0];
+    if (!latest) return;
+    const futP = getTradeFuturesPrice(latest);
+    if (isFinite(futP) && futP > 1000) {
+      autoBasisFromOTL = futP - liveSpot;
+    }
   }
 
   function futuresToSpot(futPrice) {
@@ -696,7 +713,7 @@
     localStorage.setItem('gold_mt5_offset', String(manualOffset));
     if (latestRawPrice !== null) { liveSpot = latestRawPrice + effOffset(); updateKPIPriceDisplay(liveSpot, true); }
     else if (rawCandles.length) { latestRawPrice = rawCandles[rawCandles.length - 1].close; liveSpot = latestRawPrice + effOffset(); updateKPIPriceDisplay(liveSpot, true); }
-    markCandlesDirty(); updateOffsetBadge(); rebuildKeyLevels(); updateQuantAnalytics(); renderTape(); scheduleDraw();
+    markCandlesDirty(); updateOffsetBadge(); updateAutoBasisFromOTL(); rebuildKeyLevels(); updateQuantAnalytics(); renderTape(); scheduleDraw();
   }
 
   function updateOffsetBadge() {
@@ -775,9 +792,11 @@
   function tickClock() { const now = Date.now(); document.getElementById('clock').textContent = `BD ${formatBDTime(now, true)} | MT4 ${formatMT4Time(now, true)}`; }
 
   function updateBasis() {
-    if (cmePrice !== null && liveSpot !== null) {
-      const eff = getEffectiveBasis(), adjTxt = manualBasisAdj !== 0 ? ` (Adj ${manualBasisAdj >= 0 ? '+' : ''}${manualBasisAdj.toFixed(1)})` : '';
-      document.getElementById('kpiCmeSub').textContent = `Basis: ${eff >= 0 ? '+' : ''}$${eff.toFixed(2)}${adjTxt}`;
+    if (liveSpot !== null) {
+      const eff = getEffectiveBasis();
+      const src = autoBasisFromOTL !== null ? 'AUTO OTL' : 'CME';
+      const adjTxt = manualBasisAdj !== 0 ? ` (Adj ${manualBasisAdj >= 0 ? '+' : ''}${manualBasisAdj.toFixed(1)})` : '';
+      document.getElementById('kpiCmeSub').textContent = `${src} Basis: ${eff >= 0 ? '+' : ''}$${eff.toFixed(2)}${adjTxt}`;
     }
   }
 
@@ -1048,7 +1067,7 @@
         .filter(c => c.time > 0 && isFinite(c.close) && !seen.has(c.time) && (seen.add(c.time), true)).sort((a,b)=>a.time-b.time);
       latestRawPrice = rawCandles[rawCandles.length - 1].close;
       if (lastGoldXauRaw !== null) { const tOff = lastGoldXauRaw - latestRawPrice; if (!offsetInitialized || Math.abs(tOff - priceOffset) > 15) { priceOffset = tOff; offsetInitialized = true; } }
-      liveSpot = latestRawPrice + effOffset(); markCandlesDirty(); updateOffsetBadge();
+      liveSpot = latestRawPrice + effOffset(); markCandlesDirty(); updateOffsetBadge(); updateAutoBasisFromOTL();
       const hi = Math.max(...rawCandles.map(c=>c.high+effOffset())), lo = Math.min(...rawCandles.map(c=>c.low+effOffset()));
       document.getElementById('kpiRange').textContent = `${tf.toUpperCase()} Range: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
       updateKPIPriceDisplay(liveSpot, true); updateQuantAnalytics(); scheduleDraw(); connectWS(tf);
@@ -1075,7 +1094,7 @@
         else { const diff = targetOff - priceOffset, nextOff = priceOffset + diff * (Math.abs(diff) > 6 ? 0.5 : 0.22); if (Math.abs(nextOff - priceOffset) >= 0.20) { priceOffset = nextOff; markCandlesDirty(); } }
         liveSpot = refRaw + effOffset();
       } else liveSpot = fetchedPrice + manualOffset;
-      updateOffsetBadge(); rebuildKeyLevels(); updateKPIPriceDisplay(liveSpot, false); updateQuantAnalytics(); scheduleDraw();
+      updateOffsetBadge(); updateAutoBasisFromOTL(); rebuildKeyLevels(); updateKPIPriceDisplay(liveSpot, false); updateQuantAnalytics(); scheduleDraw();
     } finally { offsetInFlight = false; }
   }
 
@@ -1095,12 +1114,13 @@
       const r = await fetchWithTimeout('/api/otl-bubbles', {}, 8000), d = await r.json();
       if (!d.ok) { dot.classList.add('err'); txt.textContent = d.error || 'OTL Error'; return; }
       dot.classList.remove('err'); rawTrades = _extractListJS(d.trades, ['trades', 'data', 'results', 'items']); txt.textContent = `OTL ${rawTrades.length}`;
+      updateAutoBasisFromOTL(); // ✅ RE-LOCK ZERO-GAP BASIS IMMEDIATELY ON NEW TRADES
       let buy = 0, sell = 0, hedge = 0;
       rawTrades.forEach(t => { const p = Number(t.premium)||0, g = classify(t).group; if (g==='BUY') buy+=p; else if (g==='SELL') sell+=p; else hedge+=p; });
       document.getElementById('kpiFlow').textContent = fmtP(buy + sell + hedge);
       document.getElementById('kpiFlowSub').textContent = `Buy ${fmtP(buy)} · Sell ${fmtP(sell)} · Hdg ${fmtP(hedge)}`;
       if (buy + sell > 0) { document.getElementById('barBull').style.width = ((buy/(buy+sell))*100).toFixed(1)+'%'; document.getElementById('barBear').style.width = ((sell/(buy+sell))*100).toFixed(1)+'%'; }
-      updateQuantAnalytics(); scheduleDraw();
+      updateBasis(); rebuildKeyLevels(); updateQuantAnalytics(); scheduleDraw();
     } catch (e) { dot.classList.add('err'); txt.textContent = 'OTL Offline'; } finally { otlInFlight = false; }
   }
 
@@ -1177,7 +1197,7 @@
       { t: `Opt CVD(5m): ${document.getElementById('qOptCvd').textContent} · ${document.getElementById('pcPill').textContent}`, c: '#c084fc' },
       { t: `D-VWAP: ${document.getElementById('qVwapDist').textContent}`, c: '#f8fafc' },
       { t: `1D EM/Pain: ${document.getElementById('qEmPain').textContent}`, c: '#fbbf24' },
-      { t: `Basis: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, c: '#94a3b8' }
+      { t: `Auto Basis: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, c: '#4ade80' }
     ];
     const h = lines.length * 14 + 14;
     ctx.save();
@@ -1419,7 +1439,6 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // ✅ STRICT EXACT-TIME & EXACT-PRICE BUBBLE PLOT (NO OLD ORDERS ON LIVE CANDLES)
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000;
       const firstT = getCandleAt(pack, 0).time;
@@ -1460,7 +1479,6 @@
         ctx.strokeStyle = '#000000';
         ctx.stroke();
 
-        // Inner crisp ring like institutional footprint chart
         if (r >= 9) {
           ctx.beginPath();
           ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
@@ -1539,7 +1557,7 @@
     if (hit) {
       const t = hit.trade; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-250, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-140, e.clientY+14)+'px';
       const tsMs = parseOTLTs(t.timestamp), tsTxt = isNaN(tsMs) ? (t.timestamp||'') : formatBDDateTime(tsMs);
-      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b><br>GC: $${hit.futPr.toFixed(2)} · Basis: ${hit.basisUsed>=0?'+':''}$${hit.basisUsed.toFixed(2)}<br>${tsTxt}`;
+      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b><br>GC: $${hit.futPr.toFixed(2)} · Auto Basis: ${hit.basisUsed>=0?'+':''}$${hit.basisUsed.toFixed(2)}<br>${tsTxt}`;
       return;
     }
     const ch = plottedCandles.find(p => Math.abs(mouseX - p.cx) <= p.halfW);
