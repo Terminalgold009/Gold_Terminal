@@ -599,43 +599,33 @@
   }
   function checkActiveTradeUpdates() {
     if (!activeTrade || !liveSpot) return;
-    const t = activeTrade;
-    const p = liveSpot;
-    let updateMsg = null;
-    let closeTrade = false;
-
+    const t = activeTrade, p = liveSpot;
+    let updateMsg = null, closeTrade = false;
     if (t.side === 'BUY') {
       if (!t.tp1Hit && p >= t.tp1) {
-        t.tp1Hit = true;
-        t.sl = t.entryMid;
+        t.tp1Hit = true; t.sl = t.entryMid;
         updateMsg = `✅ TP1 HIT (+$${(t.tp1 - t.entryMid).toFixed(1)}) on BUY!\n🔒 SL moved to Breakeven (BE): $${t.entryMid.toFixed(1)}\nNext Target TP2: $${t.tp2.toFixed(1)}`;
         saveActiveTrade();
       } else if (t.tp1Hit && p >= t.tp2) {
         updateMsg = `🎯 TP2 HIT (+$${(t.tp2 - t.entryMid).toFixed(1)}) on BUY! Trade Closed in FULL PROFIT!`;
         closeTrade = true;
       } else if (p <= t.sl) {
-        updateMsg = t.tp1Hit
-          ? `🔒 BREAKEVEN (BE) HIT at $${t.sl.toFixed(1)} on BUY. TP1 already secured.`
-          : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on BUY.`;
+        updateMsg = t.tp1Hit ? `🔒 BREAKEVEN (BE) HIT at $${t.sl.toFixed(1)} on BUY. TP1 already secured.` : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on BUY.`;
         closeTrade = true;
       }
     } else if (t.side === 'SELL') {
       if (!t.tp1Hit && p <= t.tp1) {
-        t.tp1Hit = true;
-        t.sl = t.entryMid;
+        t.tp1Hit = true; t.sl = t.entryMid;
         updateMsg = `✅ TP1 HIT (+$${(t.entryMid - t.tp1).toFixed(1)}) on SELL!\n🔒 SL moved to Breakeven (BE): $${t.entryMid.toFixed(1)}\nNext Target TP2: $${t.tp2.toFixed(1)}`;
         saveActiveTrade();
       } else if (t.tp1Hit && p <= t.tp2) {
         updateMsg = `🎯 TP2 HIT (+$${(t.entryMid - t.tp2).toFixed(1)}) on SELL! Trade Closed in FULL PROFIT!`;
         closeTrade = true;
       } else if (p >= t.sl) {
-        updateMsg = t.tp1Hit
-          ? `🔒 BREAKEVEN (BE) HIT at $${t.sl.toFixed(1)} on SELL. TP1 already secured.`
-          : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on SELL.`;
+        updateMsg = t.tp1Hit ? `🔒 BREAKEVEN (BE) HIT at $${t.sl.toFixed(1)} on SELL. TP1 already secured.` : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on SELL.`;
         closeTrade = true;
       }
     }
-
     if (updateMsg) {
       document.getElementById('note').value = updateMsg;
       sendSig('UPDATE');
@@ -657,31 +647,59 @@
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
 
+  // FIXED: Safe Basis Calculation — never allows wild $40+ mismatch between Spot Eq and GC
   function getEffectiveBasis() {
-    if (autoBasisFromOTL !== null && isFinite(autoBasisFromOTL)) {
-      return autoBasisFromOTL + manualBasisAdj;
+    let base = 0;
+    if (cmePrice !== null && liveSpot !== null) {
+      const cmeGap = cmePrice - liveSpot;
+      if (Math.abs(cmeGap) <= 25) base = cmeGap;
+    } else if (autoBasisFromOTL !== null && isFinite(autoBasisFromOTL) && Math.abs(autoBasisFromOTL) <= 15) {
+      base = autoBasisFromOTL;
     }
-    const autoGap = (cmePrice !== null && liveSpot !== null) ? (cmePrice - liveSpot) : 0;
-    return autoGap + manualBasisAdj;
+    return base + manualBasisAdj;
   }
 
   function updateAutoBasisFromOTL() {
     if (!liveSpot || !rawTrades.length) return;
+    const refClose = rawCandles.length ? rawCandles[rawCandles.length - 1].close + effOffset() : liveSpot;
     const latest = [...rawTrades]
-      .filter(t => getTradeFuturesPrice(t) > 0 && !isNaN(parseOTLTs(t.timestamp)))
+      .filter(t => {
+        const fp = getTradeFuturesPrice(t);
+        return fp > 0 && Math.abs(fp - refClose) <= 15 && !isNaN(parseOTLTs(t.timestamp));
+      })
       .sort((a, b) => parseOTLTs(b.timestamp) - parseOTLTs(a.timestamp))[0];
-    if (!latest) return;
-    const futP = getTradeFuturesPrice(latest);
-    const diff = futP - liveSpot;
-    if (isFinite(futP) && futP > 1000 && diff >= -50 && diff <= 80) {
-      autoBasisFromOTL = diff;
+    if (!latest) {
+      autoBasisFromOTL = 0;
+      return;
     }
+    const diff = getTradeFuturesPrice(latest) - refClose;
+    autoBasisFromOTL = Math.max(-15, Math.min(15, diff));
   }
 
   function futuresToSpot(futPrice) {
     const p = Number(futPrice);
     if (!isFinite(p) || p <= 0) return NaN;
     return p - getEffectiveBasis();
+  }
+
+  // Exact Binary Search to place every bubble on its exact timestamp candle
+  function findExactCandleIndex(baseList, latest, tsMs, barMs) {
+    const totalLen = baseList.length + 1;
+    if (!totalLen) return -1;
+    const firstT = baseList.length ? baseList[0].time : latest.time;
+    const lastT = latest.time;
+    if (tsMs < firstT || tsMs > lastT + barMs) return -1;
+    if (tsMs >= lastT) return totalLen - 1;
+
+    let lo = 0, hi = baseList.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const tMid = baseList[mid].time;
+      if (tsMs >= tMid && tsMs < tMid + barMs) return mid;
+      if (tsMs < tMid) hi = mid - 1;
+      else lo = mid + 1;
+    }
+    return Math.max(0, Math.min(totalLen - 1, hi));
   }
 
   function onManualBasisChange() {
@@ -707,55 +725,30 @@
     if (!liveSpot || !putWallPrice || !callWallPrice) return;
     const rHalf = v => Math.round(v * 2) / 2;
     const currentBasis = getEffectiveBasis();
-
     const invalidSell = lockedPlan.sell && lockedPlan.sell.entryLow < liveSpot - 1.0;
     const invalidBuy = lockedPlan.buy && lockedPlan.buy.entryHigh > liveSpot + 1.0;
     const wallChanged = lockedPlan.cw !== callWallPrice || lockedPlan.pw !== putWallPrice || Math.abs((lockedPlan.basis || 0) - currentBasis) > 0.4;
-
     if (!force && lockedPlan.buy && lockedPlan.sell && !wallChanged && !invalidSell && !invalidBuy) {
-      checkAutoTelegramTrigger();
-      return;
+      checkAutoTelegramTrigger(); return;
     }
-
-    lockedPlan.cw = callWallPrice;
-    lockedPlan.pw = putWallPrice;
-    lockedPlan.basis = currentBasis;
-
-    const spot = liveSpot;
-    const cwSpot = futuresToSpot(callWallPrice);
-    const pwSpot = futuresToSpot(putWallPrice);
-    const vwap = latestDVWAP || spot;
-    const flipSpot = futuresToSpot(dynamicFlip);
+    lockedPlan.cw = callWallPrice; lockedPlan.pw = putWallPrice; lockedPlan.basis = currentBasis;
+    const spot = liveSpot, cwSpot = futuresToSpot(callWallPrice), pwSpot = futuresToSpot(putWallPrice);
+    const vwap = latestDVWAP || spot, flipSpot = futuresToSpot(dynamicFlip);
     const emMaxSpot = latestSnapshot && latestSnapshot.max_1d ? futuresToSpot(Number(latestSnapshot.max_1d)) : NaN;
     const emMinSpot = latestSnapshot && latestSnapshot.min_1d ? futuresToSpot(Number(latestSnapshot.min_1d)) : NaN;
-
-    const resistances = [cwSpot, vwap, emMaxSpot, flipSpot]
-      .filter(p => isFinite(p) && p >= spot + 1.5 && p <= spot + 60)
-      .sort((a, b) => a - b);
-
-    const supports = [pwSpot, vwap, emMinSpot, flipSpot]
-      .filter(p => isFinite(p) && p <= spot - 1.5 && p >= spot - 60)
-      .sort((a, b) => b - a);
-
+    const resistances = [cwSpot, vwap, emMaxSpot, flipSpot].filter(p => isFinite(p) && p >= spot + 1.5 && p <= spot + 60).sort((a, b) => a - b);
+    const supports = [pwSpot, vwap, emMinSpot, flipSpot].filter(p => isFinite(p) && p <= spot - 1.5 && p >= spot - 60).sort((a, b) => b - a);
     const sellAnchor = resistances.length ? resistances[0] : (spot + 5.5);
-    const sellHigh = rHalf(sellAnchor);
-    const sellLow = rHalf(Math.max(spot + 0.5, sellHigh - 2.5));
-    const sellSL = rHalf(sellHigh + 8.0);
-    const sellTP1 = rHalf(supports.length ? Math.min(sellLow - 6.0, supports[0]) : (sellLow - 10.0));
+    const sellHigh = rHalf(sellAnchor), sellLow = rHalf(Math.max(spot + 0.5, sellHigh - 2.5));
+    const sellSL = rHalf(sellHigh + 8.0), sellTP1 = rHalf(supports.length ? Math.min(sellLow - 6.0, supports[0]) : (sellLow - 10.0));
     const sellTP2 = rHalf(Math.min(sellTP1 - 6.0, supports.length > 1 ? supports[1] : (sellTP1 - 12.0)));
-
     const buyAnchor = supports.length ? supports[0] : (spot - 5.5);
-    const buyLow = rHalf(buyAnchor);
-    const buyHigh = rHalf(Math.min(spot - 0.5, buyLow + 2.5));
-    const buySL = rHalf(buyLow - 8.0);
-    const buyTP1 = rHalf(resistances.length ? Math.max(buyHigh + 6.0, resistances[0]) : (buyHigh + 10.0));
+    const buyLow = rHalf(buyAnchor), buyHigh = rHalf(Math.min(spot - 0.5, buyLow + 2.5));
+    const buySL = rHalf(buyLow - 8.0), buyTP1 = rHalf(resistances.length ? Math.max(buyHigh + 6.0, resistances[0]) : (buyHigh + 10.0));
     const buyTP2 = rHalf(Math.max(buyTP1 + 6.0, resistances.length > 1 ? resistances[1] : (buyTP1 + 12.0)));
-
     lockedPlan.buy = { entryLow: buyLow, entryHigh: buyHigh, sl: buySL, tp1: buyTP1, tp2: buyTP2 };
     lockedPlan.sell = { entryLow: sellLow, entryHigh: sellHigh, sl: sellSL, tp1: sellTP1, tp2: sellTP2 };
-
-    renderLockedPlanUI();
-    checkAutoTelegramTrigger();
+    renderLockedPlanUI(); checkAutoTelegramTrigger();
   }
 
   function renderLockedPlanUI() {
@@ -769,13 +762,9 @@
 
   function checkAutoTelegramTrigger() {
     if (!autoTGEnabled || !liveSpot || !lockedPlan.buy || !lockedPlan.sell) return;
-    const now = Date.now();
-    if (now - lastAutoSentTs < 30 * 60 * 1000) return;
-
+    const now = Date.now(); if (now - lastAutoSentTs < 30 * 60 * 1000) return;
     const gateTxt = (document.getElementById('gateTitle')?.textContent || '').toUpperCase();
-    const isBullGate = gateTxt.includes('BULLISH ALIGNED');
-    const isBearGate = gateTxt.includes('BEARISH ALIGNED');
-
+    const isBullGate = gateTxt.includes('BULLISH ALIGNED'), isBearGate = gateTxt.includes('BEARISH ALIGNED');
     const b = lockedPlan.buy, s = lockedPlan.sell;
     if (isBullGate && liveSpot >= b.entryLow && liveSpot <= b.entryHigh) {
       const key = `BUY_${b.entryLow.toFixed(1)}`;
@@ -808,8 +797,7 @@
   }
 
   function rebuildKeyLevels() {
-    const s = latestSnapshot;
-    const spotP = liveSpot || (s ? futuresToSpot(Number(s.atm_price)) : 3600);
+    const s = latestSnapshot, spotP = liveSpot || (s ? futuresToSpot(Number(s.atm_price)) : 3600);
     const levels = [
       { label: `Call Wall (${activeContract})`, short: 'CW', price: futuresToSpot(callWallPrice), futPrice: callWallPrice, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
       { label: `Put Wall (${activeContract})`, short: 'PW', price: futuresToSpot(putWallPrice), futPrice: putWallPrice, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
@@ -873,8 +861,7 @@
   function setTF(tf) {
     currentTF = tf;
     document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf));
-    loadKlines();
-    loadFXTPBars(tf);
+    loadKlines(); loadFXTPBars(tf);
   }
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
   function resetToLive() { viewOffset = -10; viewCount = DEFAULT_VIEW_COUNT; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
@@ -892,7 +879,6 @@
     }).join('');
   }
 
-  // UPDATED: Buy Hedge (SP) = Green outer + Blue inner center | Sell Hedge (SC) = Red outer + Blue inner center
   function classify(t) {
     const isCall = (t.instrument_class || '').toUpperCase() === 'C';
     const isLong = (t.side || '').toUpperCase() === 'LONG';
@@ -923,7 +909,7 @@
   function updateBasis() {
     if (liveSpot !== null) {
       const eff = getEffectiveBasis();
-      const src = autoBasisFromOTL !== null ? 'AUTO OTL' : 'CME';
+      const src = (cmePrice !== null && Math.abs(cmePrice - liveSpot) <= 25) ? 'LIVE CME' : 'AUTO';
       const adjTxt = manualBasisAdj !== 0 ? ` (Adj ${manualBasisAdj >= 0 ? '+' : ''}${manualBasisAdj.toFixed(1)})` : '';
       document.getElementById('kpiCmeSub').textContent = `${src} Basis: ${eff >= 0 ? '+' : ''}$${eff.toFixed(2)}${adjTxt}`;
     }
@@ -937,9 +923,7 @@
     document.getElementById('kpiFlipVal').textContent = `$${futuresToSpot(dynamicFlip).toFixed(2)}`;
     document.getElementById('kpiFlipDist').textContent = `IV: ${ivTxt} · D-VWAP: ${vwapTxt}`;
     const spotObj = KEY_LEVELS.find(k => k.isSpot); if (spotObj) spotObj.price = syncedPrice;
-    updateBasis();
-    checkActiveTradeUpdates();
-    checkAutoTelegramTrigger();
+    updateBasis(); checkActiveTradeUpdates(); checkAutoTelegramTrigger();
     const now = Date.now(); if (forceLadder || now - lastLadderRender > 220) { lastLadderRender = now; renderLadder(); updateTradePlanStrip(); }
   }
 
@@ -1105,8 +1089,7 @@
     const ws = new WebSocket(`wss://stream.binance.com:9443/ws/paxgusdt@kline_${tf}`); klineWS = ws;
     ws.onopen = () => { if (klineWS === ws && currentTF === tf && !fxtpActive) { dot.className = 'dot ws'; txt.textContent = `WS ${tf.toUpperCase()}`; } };
     ws.onmessage = (evt) => {
-      if (fxtpActive) return;
-      if (klineWS !== ws || currentTF !== tf || isLoadingKlines || !rawCandles.length) return;
+      if (fxtpActive || klineWS !== ws || currentTF !== tf || isLoadingKlines || !rawCandles.length) return;
       try {
         const msg = JSON.parse(evt.data); if (!msg.k || msg.k.i !== tf) return;
         const k = msg.k, kVol = parseFloat(k.v) || 0, kBuy = Math.min(kVol, Math.max(0, parseFloat(k.V) || 0));
@@ -1190,61 +1173,30 @@
 
   let fxtpInFlight = false, fxtpActive = false;
   async function loadFXTPBars(tfStr) {
-    if (fxtpInFlight) return false;
-    fxtpInFlight = true;
-    const dot = document.getElementById('fxtpDot');
-    const txt = document.getElementById('fxtpText');
+    if (fxtpInFlight) return false; fxtpInFlight = true;
+    const dot = document.getElementById('fxtpDot'), txt = document.getElementById('fxtpText');
     const tfMap = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60 };
     const tfNum = tfMap[tfStr || currentTF] || 5;
     try {
-      const r = await fetchWithTimeout(`/api/fxtp-bars?tf=${tfNum}&bars=300`, {}, 8000);
-      const d = await r.json();
+      const r = await fetchWithTimeout(`/api/fxtp-bars?tf=${tfNum}&bars=300`, {}, 8000), d = await r.json();
       if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
-        if (dot) dot.classList.add('err');
-        if (txt) txt.textContent = d?.error ? 'FXTP Err' : 'FXTP Off';
-        fxtpActive = false;
-        return false;
+        if (dot) dot.classList.add('err'); if (txt) txt.textContent = d?.error ? 'FXTP Err' : 'FXTP Off';
+        fxtpActive = false; return false;
       }
-      if (dot) dot.classList.remove('err');
-      if (txt) txt.textContent = `FXTP ${d.sym || 'XAUUSD'} (${d.candles.length})`;
+      if (dot) dot.classList.remove('err'); if (txt) txt.textContent = `FXTP ${d.sym || 'XAUUSD'} (${d.candles.length})`;
       fxtpActive = true;
-
-      const cDot = document.getElementById('candleDot');
-      const cTxt = document.getElementById('candleText');
-      if (cDot) cDot.className = 'dot ws';
-      if (cTxt) cTxt.textContent = `FXTP ${(tfStr || currentTF).toUpperCase()}`;
-
-      rawCandles = d.candles.map(c => ({
-        time: Number(c.time),
-        open: Number(c.open),
-        high: Number(c.high),
-        low: Number(c.low),
-        close: Number(c.close),
-        vol: Number(c.vol || 0),
-        buyVol: Number(c.vol || 0) * 0.5
-      }));
-      latestRawPrice = rawCandles[rawCandles.length - 1].close;
-      priceOffset = 0;
-      offsetInitialized = true;
-      liveSpot = latestRawPrice + manualOffset;
-      markCandlesDirty();
-      updateOffsetBadge();
-      updateAutoBasisFromOTL();
-      const hi = Math.max(...rawCandles.map(c => c.high + manualOffset));
-      const lo = Math.min(...rawCandles.map(c => c.low + manualOffset));
+      const cDot = document.getElementById('candleDot'), cTxt = document.getElementById('candleText');
+      if (cDot) cDot.className = 'dot ws'; if (cTxt) cTxt.textContent = `FXTP ${(tfStr || currentTF).toUpperCase()}`;
+      rawCandles = d.candles.map(c => ({ time: Number(c.time), open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close), vol: Number(c.vol || 0), buyVol: Number(c.vol || 0) * 0.5 }));
+      latestRawPrice = rawCandles[rawCandles.length - 1].close; priceOffset = 0; offsetInitialized = true; liveSpot = latestRawPrice + manualOffset;
+      markCandlesDirty(); updateOffsetBadge(); updateAutoBasisFromOTL();
+      const hi = Math.max(...rawCandles.map(c => c.high + manualOffset)), lo = Math.min(...rawCandles.map(c => c.low + manualOffset));
       document.getElementById('kpiRange').textContent = `FXTP ${(tfStr || currentTF).toUpperCase()}: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
-      updateKPIPriceDisplay(liveSpot, true);
-      updateQuantAnalytics();
-      scheduleDraw();
-      return true;
+      updateKPIPriceDisplay(liveSpot, true); updateQuantAnalytics(); scheduleDraw(); return true;
     } catch (e) {
-      if (dot) dot.classList.add('err');
-      if (txt) txt.textContent = 'FXTP Offline';
-      fxtpActive = false;
-      return false;
-    } finally {
-      fxtpInFlight = false;
-    }
+      if (dot) dot.classList.add('err'); if (txt) txt.textContent = 'FXTP Offline';
+      fxtpActive = false; return false;
+    } finally { fxtpInFlight = false; }
   }
 
   async function loadKlines() {
@@ -1270,8 +1222,7 @@
   }
 
   async function updateSpotOffset() {
-    if (fxtpActive) return;
-    if (offsetInFlight) return; offsetInFlight = true;
+    if (fxtpActive || offsetInFlight) return; offsetInFlight = true;
     try {
       let fetchedPrice = null;
       try { const r = await fetchWithTimeout('https://api.gold-api.com/price/XAU', { cache: 'no-store' }, 2200); const d = await r.json(); if (d && d.price) fetchedPrice = Number(d.price); } catch (e) {}
@@ -1392,19 +1343,15 @@
       { t: `Opt CVD(5m): ${document.getElementById('qOptCvd').textContent} · ${document.getElementById('pcPill').textContent}`, c: '#c084fc' },
       { t: `D-VWAP: ${document.getElementById('qVwapDist').textContent}`, c: '#f8fafc' },
       { t: `1D EM/Pain: ${document.getElementById('qEmPain').textContent}`, c: '#fbbf24' },
-      { t: `Auto Basis: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, c: '#4ade80' }
+      { t: `Basis: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, c: '#4ade80' }
     ];
     const h = lines.length * 14 + 14;
     ctx.save();
-    ctx.fillStyle = 'rgba(3, 7, 15, 0.80)';
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
-    ctx.lineWidth = 1;
+    ctx.fillStyle = 'rgba(3, 7, 15, 0.80)'; ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.roundRect(x, y, boxW, h, 5); ctx.fill(); ctx.stroke();
     lines.forEach((l, i) => {
       ctx.font = l.b ? 'bold 9.5px Consolas, monospace' : '9px Consolas, monospace';
-      ctx.fillStyle = l.c;
-      ctx.textAlign = 'left';
-      ctx.fillText(l.t, x + 9, y + 14 + i * 14);
+      ctx.fillStyle = l.c; ctx.textAlign = 'left'; ctx.fillText(l.t, x + 9, y + 14 + i * 14);
     });
     ctx.restore();
   }
@@ -1633,39 +1580,39 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
+    // FIXED: Plot bubbles strictly on their exact timestamp candle — no vertical stacking on the last bar!
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000;
-      const firstT = getCandleAt(pack, 0).time;
-      const wStart = firstT + leftBarIdx * barMs;
-      const wEnd = firstT + (rightBarIdx + 1) * barMs;
       const ff = document.getElementById('flowFilter').value;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
       const basisNow = getEffectiveBasis();
 
-      const exactTrades = rawTrades.filter(t => {
-        const ts = parseOTLTs(t.timestamp);
-        const pr = futuresToSpot(getTradeFuturesPrice(t));
-        return (ff === 'ALL' || classify(t).group === ff)
-          && (Number(t.premium) || 0) >= minPrem
-          && !isNaN(ts) && ts >= wStart && ts <= wEnd
-          && !isNaN(pr) && pr >= minP && pr <= maxP;
-      });
+      const matched = [];
+      for (let i = 0; i < rawTrades.length; i++) {
+        const t = rawTrades[i];
+        const prem = Number(t.premium) || 0;
+        if (prem < minPrem) continue;
+        if (ff !== 'ALL' && classify(t).group !== ff) continue;
 
-      exactTrades.sort((a, b) => (Number(b.premium) || 0) - (Number(a.premium) || 0)).forEach(t => {
         const ts = parseOTLTs(t.timestamp);
+        if (isNaN(ts)) continue;
+        const gIdx = findExactCandleIndex(pack.baseList, pack.latest, ts, barMs);
+        if (gIdx < visStart || gIdx >= visEnd) continue;
+
         const futPr = getTradeFuturesPrice(t);
         const pr = futuresToSpot(futPr);
-        const prem = Number(t.premium) || 0;
-        let gIdx = Math.floor((ts - firstT) / barMs);
-        if (gIdx > totalLen - 1) gIdx = totalLen - 1;
-        if (gIdx < 0) return;
+        if (isNaN(pr) || pr < minP || pr > maxP) continue;
+        matched.push({ t, ts, gIdx, futPr, pr, prem });
+      }
+
+      matched.sort((a, b) => b.prem - a.prem).forEach(m => {
+        const { t, gIdx, futPr, pr, prem } = m;
         const x = toXGlobal(gIdx);
         const y = toY(pr);
         const r = splashRadius(prem);
         const c = classify(t);
 
         ctx.save();
-        // Outer circle (Green for Buy / Buy Hedge, Red for Sell / Sell Hedge)
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = c.ring;
@@ -1676,7 +1623,6 @@
         ctx.strokeStyle = '#000000';
         ctx.stroke();
 
-        // Inner Blue circle for Buy Hedge (SP) and Sell Hedge (SC)
         if (c.isHedge && c.core) {
           ctx.beginPath();
           ctx.arc(x, y, Math.max(2.2, r * 0.48), 0, Math.PI * 2);
@@ -1725,16 +1671,11 @@
       ctx.fillText(formatBDTime(tsMs, false), Math.max(4, Math.min(W - PAD_R - 36, toXGlobal(gIdx) - 14)), H - 8);
     }
 
-    // INTERACTIVE CROSSHAIR
     if (mouseX !== null && mouseY !== null && mouseX >= PAD_L && mouseX <= W - PAD_R && mouseY >= PAD_T && mouseY <= subTop + SUB_H) {
       ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
-      ctx.lineWidth = 1;
-
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)'; ctx.lineWidth = 1;
       const vx = Math.round(mouseX) + 0.5;
       ctx.beginPath(); ctx.moveTo(vx, PAD_T); ctx.lineTo(vx, subTop + SUB_H); ctx.stroke();
-
       if (mouseY >= PAD_T && mouseY <= PAD_T + mainH) {
         const hy = Math.round(mouseY) + 0.5;
         ctx.beginPath(); ctx.moveTo(PAD_L, hy); ctx.lineTo(W - PAD_R, hy); ctx.stroke();
@@ -1742,11 +1683,8 @@
         const hoverPrice = maxP - ((mouseY - PAD_T) / mainH) * (maxP - minP);
         drawPill(ctx, hoverPrice.toFixed(2), W - PAD_R + 2, hy, '#1e293b', '#facc15', '#facc15', 'left', 6, 16);
       }
-
       const gIdxHover = Math.round(leftBarIdx + ((mouseX - PAD_L) / stepX) - 0.5);
-      const hoverTs = (gIdxHover >= 0 && gIdxHover < totalLen)
-        ? getCandleAt(pack, gIdxHover).time
-        : (gIdxHover < 0 ? getCandleAt(pack, 0).time + gIdxHover * barMsAxis : latest.time + (gIdxHover - (totalLen - 1)) * barMsAxis);
+      const hoverTs = (gIdxHover >= 0 && gIdxHover < totalLen) ? getCandleAt(pack, gIdxHover).time : (gIdxHover < 0 ? getCandleAt(pack, 0).time + gIdxHover * barMsAxis : latest.time + (gIdxHover - (totalLen - 1)) * barMsAxis);
       ctx.setLineDash([]);
       drawPill(ctx, formatBDTime(hoverTs, false), Math.max(28, Math.min(W - PAD_R - 28, vx)), H - 11, '#1e293b', '#facc15', '#facc15', 'center', 5, 14);
       ctx.restore();
@@ -1766,9 +1704,7 @@
       if (!dragMoved && Math.hypot(dx, dy) < 3) return;
       dragMoved = true;
       viewOffset = dragStartOffset + Math.round(dx / (Math.max(100, rect.width - PAD_L - PAD_R) / Math.max(MIN_VIEW_COUNT, viewCount)));
-      pricePan = 0.0;
-      priceZoom = 1.0;
-      scheduleDraw();
+      pricePan = 0.0; priceZoom = 1.0; scheduleDraw();
     }
   });
   window.addEventListener('mouseup', () => { isDragging = false; isScalingPrice = false; dragMoved = false; cv.classList.remove('dragging', 'ns-resize'); });
@@ -1788,7 +1724,7 @@
     if (hit) {
       const t = hit.trade; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-250, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-140, e.clientY+14)+'px';
       const tsMs = parseOTLTs(t.timestamp), tsTxt = isNaN(tsMs) ? (t.timestamp||'') : formatBDDateTime(tsMs);
-      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.label} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b><br>GC: $${hit.futPr.toFixed(2)} · Auto Basis: ${hit.basisUsed>=0?'+':''}$${hit.basisUsed.toFixed(2)}<br>${tsTxt}`;
+      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.label} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b><br>GC: $${hit.futPr.toFixed(2)} · Basis: ${hit.basisUsed>=0?'+':''}$${hit.basisUsed.toFixed(2)}<br>${tsTxt}`;
       return;
     }
     const ch = plottedCandles.find(p => Math.abs(mouseX - p.cx) <= p.halfW);
