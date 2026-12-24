@@ -594,8 +594,10 @@
       .sort((a, b) => parseOTLTs(b.timestamp) - parseOTLTs(a.timestamp))[0];
     if (!latest) return;
     const futP = getTradeFuturesPrice(latest);
-    if (isFinite(futP) && futP > 1000) {
-      autoBasisFromOTL = futP - liveSpot;
+    const diff = futP - liveSpot;
+    // শুধু স্বাভাবিক বেসিস (-50 থেকে +80) গ্রহণ করবে, ভুল আউটলায়ার বাদ দেবে
+    if (isFinite(futP) && futP > 1000 && diff >= -50 && diff <= 80) {
+      autoBasisFromOTL = diff;
     }
   }
 
@@ -1126,7 +1128,6 @@
       if (txt) txt.textContent = `FXTP ${d.sym || 'XAUUSD'} (${d.candles.length})`;
       fxtpActive = true;
 
-      // Loading 1M... এর বদলে FXTP লাইভ স্ট্যাটাস দেখাবে
       const cDot = document.getElementById('candleDot');
       const cTxt = document.getElementById('candleText');
       if (cDot) cDot.className = 'dot ws';
