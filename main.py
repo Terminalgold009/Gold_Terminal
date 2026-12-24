@@ -96,7 +96,6 @@ def _safe_float(val, default=None):
         return default
 
 def parse_price_num(val, default=0.0):
-    """'$3603.03 - $3606.03' বা '$3597.53' থেকে float প্রাইস বের করবে।"""
     if val is None or val == "":
         return default
     if isinstance(val, (int, float)):
@@ -175,7 +174,6 @@ _quant_csv_cache = {"mtime": 0.0, "data": None}
 _quant_csv_lock = threading.Lock()
 
 def read_quant_extra_csv(csv_path: str = QUANT_CSV_PATH):
-    """Reads the latest row of data file.csv for Vanna, Charm, Term Structure, Probabilities & Surge."""
     if not csv_path or not os.path.exists(csv_path):
         return {"ok": False, "error": f"CSV not found: {csv_path}"}
     try:
@@ -523,7 +521,6 @@ def send_signal(sig: Signal):
     res = send_telegram_message(msg)
     _record_tg_result(res)
 
-    # ম্যানুয়ালি Send BUY/SELL পাঠালেও সেটিকে Active Trade Tracker-এ যুক্ত করা
     if res.get("ok") and side_u in ("BUY", "SELL"):
         e_val = parse_price_num(sig.entry, 0.0)
         sl_val = parse_price_num(sig.sl, 0.0)
