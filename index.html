@@ -143,6 +143,8 @@
     margin-bottom: 7px; flex-wrap: wrap; font-weight: 700;
   }
   .leg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .leg-dot-hedge-buy { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; background: #2563eb; border: 2px solid #22c55e; }
+  .leg-dot-hedge-sell { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; background: #2563eb; border: 2px solid #ef4444; }
   #viewInfo { cursor: pointer; }
   #viewInfo:hover { text-decoration: underline; }
 
@@ -418,9 +420,10 @@
           <span><span class="leg-dot" style="background:#4ade80"></span><span style="color:#4ade80">NY (19-06)</span></span>
           <span><span class="leg-dot" style="background:#00e5ff"></span><span style="color:#22d3ee">VA (70%)</span></span>
           <span><span class="leg-dot" style="background:#ff1e1e"></span><span style="color:#ff4d4d">POC</span></span>
-          <span><span class="leg-dot" style="background:#ff9900"></span><span style="color:#ff9900">HEDGE</span></span>
-          <span><span class="leg-dot" style="background:#00ff66"></span><span style="color:#00ff66">▲ BUYER</span></span>
-          <span><span class="leg-dot" style="background:#ff2a2a"></span><span style="color:#ff5252">▼ SELLER</span></span>
+          <span><span class="leg-dot-hedge-buy"></span><span style="color:#60a5fa">BUY HEDGE (SP)</span></span>
+          <span><span class="leg-dot-hedge-sell"></span><span style="color:#60a5fa">SELL HEDGE (SC)</span></span>
+          <span><span class="leg-dot" style="background:#00ff66"></span><span style="color:#00ff66">▲ BUY (LC)</span></span>
+          <span><span class="leg-dot" style="background:#ff2a2a"></span><span style="color:#ff5252">▼ SELL (LP)</span></span>
           <span style="color:#e2e8f0">--- D-VWAP</span>
           <span style="color:#22d3ee">— SMA200</span>
           <span id="viewInfo" onclick="resetToLive()" title="Drag anywhere: Free Pan | Wheel: Zoom | Double-click: Reset" style="color:#22c55e;margin-left:auto">LIVE</span>
@@ -582,7 +585,6 @@
   let lockedPlan = { buy: null, sell: null, cw: null, pw: null, basis: null };
   let autoTGEnabled = true, lastAutoSentKey = '', lastAutoSentTs = 0;
 
-  // NEW: Active trade tracker for automatic TP1 / TP2 / SL / BE updates to Telegram
   let activeTrade = JSON.parse(localStorage.getItem('gold_active_trade') || 'null');
   function saveActiveTrade() {
     if (activeTrade) localStorage.setItem('gold_active_trade', JSON.stringify(activeTrade));
@@ -605,7 +607,7 @@
     if (t.side === 'BUY') {
       if (!t.tp1Hit && p >= t.tp1) {
         t.tp1Hit = true;
-        t.sl = t.entryMid; // Move SL to Breakeven
+        t.sl = t.entryMid;
         updateMsg = `✅ TP1 HIT (+$${(t.tp1 - t.entryMid).toFixed(1)}) on BUY!\n🔒 SL moved to Breakeven (BE): $${t.entryMid.toFixed(1)}\nNext Target TP2: $${t.tp2.toFixed(1)}`;
         saveActiveTrade();
       } else if (t.tp1Hit && p >= t.tp2) {
@@ -620,7 +622,7 @@
     } else if (t.side === 'SELL') {
       if (!t.tp1Hit && p <= t.tp1) {
         t.tp1Hit = true;
-        t.sl = t.entryMid; // Move SL to Breakeven
+        t.sl = t.entryMid;
         updateMsg = `✅ TP1 HIT (+$${(t.entryMid - t.tp1).toFixed(1)}) on SELL!\n🔒 SL moved to Breakeven (BE): $${t.entryMid.toFixed(1)}\nNext Target TP2: $${t.tp2.toFixed(1)}`;
         saveActiveTrade();
       } else if (t.tp1Hit && p <= t.tp2) {
@@ -890,13 +892,14 @@
     }).join('');
   }
 
+  // UPDATED: Buy Hedge (SP) = Green outer + Blue inner center | Sell Hedge (SC) = Red outer + Blue inner center
   function classify(t) {
     const isCall = (t.instrument_class || '').toUpperCase() === 'C';
     const isLong = (t.side || '').toUpperCase() === 'LONG';
-    if (isLong && isCall) return { group: 'BUY', code: 'LC', ring: '#4ade80', core: '#16a34a', col: '#22c55e', textCol: '#4ade80', dir: 1 };
-    if (isLong && !isCall) return { group: 'SELL', code: 'LP', ring: '#ff4500', core: '#dc2626', col: '#ef4444', textCol: '#f87171', dir: -1 };
-    if (!isLong && !isCall) return { group: 'HEDGE', code: 'SP', ring: '#84cc16', core: '#65a30d', col: '#84cc16', textCol: '#a3e635', dir: 1 };
-    return { group: 'HEDGE', code: 'SC', ring: '#ff5722', core: '#ea580c', col: '#ff5722', textCol: '#fb923c', dir: -1 };
+    if (isLong && isCall)  return { group: 'BUY',   label: 'BUY',        code: 'LC', ring: '#22c55e', core: null,      col: '#22c55e', textCol: '#4ade80', dir: 1,  isHedge: false };
+    if (isLong && !isCall) return { group: 'SELL',  label: 'SELL',       code: 'LP', ring: '#ef4444', core: null,      col: '#ef4444', textCol: '#f87171', dir: -1, isHedge: false };
+    if (!isLong && !isCall)return { group: 'HEDGE', label: 'BUY HEDGE',  code: 'SP', ring: '#22c55e', core: '#2563eb', col: '#22c55e', textCol: '#60a5fa', dir: 1,  isHedge: true };
+    return                        { group: 'HEDGE', label: 'SELL HEDGE', code: 'SC', ring: '#ef4444', core: '#2563eb', col: '#ef4444', textCol: '#60a5fa', dir: -1, isHedge: true };
   }
 
   function fmtP(v) {
@@ -1610,7 +1613,7 @@
         const wB = (b.buy / maxTotal) * maxBarW, wS = (b.sell / maxTotal) * maxBarW, wH = (b.hedge / maxTotal) * maxBarW;
         if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.58)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
         if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.58)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
-        if (wH > 0.5) { ctx.fillStyle = 'rgba(255,153,0,0.62)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
+        if (wH > 0.5) { ctx.fillStyle = 'rgba(37,99,235,0.62)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
         if (h >= 9 && b.total >= maxTotal * 0.22) {
           const delta = b.buy - b.sell, totTxt = fmtCompactK(b.total), delTxt = `(${fmtSignedCompactK(delta)})`;
           ctx.font = 'bold 8.5px Consolas, monospace'; const ty = yTop + h / 2 + 3;
@@ -1662,17 +1665,24 @@
         const c = classify(t);
 
         ctx.save();
+        // Outer circle (Green for Buy / Buy Hedge, Red for Sell / Sell Hedge)
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fillStyle = c.ring;
-        ctx.globalAlpha = prem >= 250000 ? 0.92 : 0.85;
+        ctx.globalAlpha = prem >= 250000 ? 0.94 : 0.88;
         ctx.fill();
         ctx.globalAlpha = 1;
         ctx.lineWidth = 1.0;
         ctx.strokeStyle = '#000000';
         ctx.stroke();
 
-        if (r >= 9) {
+        // Inner Blue circle for Buy Hedge (SP) and Sell Hedge (SC)
+        if (c.isHedge && c.core) {
+          ctx.beginPath();
+          ctx.arc(x, y, Math.max(2.2, r * 0.48), 0, Math.PI * 2);
+          ctx.fillStyle = c.core;
+          ctx.fill();
+        } else if (r >= 9) {
           ctx.beginPath();
           ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
           ctx.strokeStyle = 'rgba(0,0,0,0.45)';
@@ -1683,7 +1693,7 @@
 
         plottedBubbles.push({
           x, y, r, trade: t, spotEq: pr, futPr,
-          basisUsed: basisNow, group: c.group, code: c.code, col: c.col, textCol: c.textCol
+          basisUsed: basisNow, group: c.group, label: c.label, code: c.code, col: c.col, textCol: c.textCol
         });
       });
     }
@@ -1778,7 +1788,7 @@
     if (hit) {
       const t = hit.trade; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-250, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-140, e.clientY+14)+'px';
       const tsMs = parseOTLTs(t.timestamp), tsTxt = isNaN(tsMs) ? (t.timestamp||'') : formatBDDateTime(tsMs);
-      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.group} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b><br>GC: $${hit.futPr.toFixed(2)} · Auto Basis: ${hit.basisUsed>=0?'+':''}$${hit.basisUsed.toFixed(2)}<br>${tsTxt}`;
+      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.label} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b><br>GC: $${hit.futPr.toFixed(2)} · Auto Basis: ${hit.basisUsed>=0?'+':''}$${hit.basisUsed.toFixed(2)}<br>${tsTxt}`;
       return;
     }
     const ch = plottedCandles.find(p => Math.abs(mouseX - p.cx) <= p.halfW);
