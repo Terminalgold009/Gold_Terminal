@@ -33,7 +33,7 @@ MIN_QUANT_PROB_PCT = float(os.getenv("MIN_QUANT_PROB_PCT", "38.0"))
 
 OTL_MIN_PREMIUM = os.getenv("OTL_MIN_PREMIUM", "90000")
 WHALE_ENABLED = os.getenv("WHALE_ALERT_ENABLED", "true").lower() == "true"
-WHALE_MIN_PREMIUM = float(os.getenv("WHALE_MIN_PREMIUM", "100000"))  # FIXED: $100k+ সব অর্ডার অ্যালার্ট যাবে
+WHALE_MIN_PREMIUM = float(os.getenv("WHALE_MIN_PREMIUM", "200000"))
 
 AUTO_ENABLED = os.getenv("AUTO_SIGNAL_ENABLED", "true").lower() == "true"
 CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))            # seconds
@@ -82,6 +82,20 @@ CONFIRM_TICKS = int(os.getenv("CONFIRM_TICKS", "2"))                   # 2 conse
 STATE_FILE = "auto_state.json"
 BD_TZ = timezone(timedelta(hours=6))
 
+# ================= CLUSTERDELTA LIVE BRIDGE STATE =================
+LATEST_CLUSTERDELTA = {
+    "ok": False,
+    "symbol": "XAUUSD",
+    "tf": 1,
+    "bid": 0.0,
+    "ask": 0.0,
+    "time": 0,
+    "volbox0": 0.0,
+    "volbox1": 0.0,
+    "objects": [],
+    "updated_at": 0,
+}
+
 # ================= HELPERS =================
 def _esc(val) -> str:
     return html.escape(str(val if val is not None else ""))
@@ -119,20 +133,12 @@ def _parse_ts_to_epoch(raw):
     except Exception:
         pass
     try:
-        if " " in s and "T" not in s:
-            s = s.replace(" ", "T")
         dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt.timestamp()
     except Exception:
         return None
-
-def format_bd_time(raw_ts) -> str:
-    ts_epoch = _parse_ts_to_epoch(raw_ts)
-    if ts_epoch is not None:
-        return datetime.fromtimestamp(ts_epoch, tz=BD_TZ).strftime("%I:%M:%S %p BD")
-    return datetime.now(BD_TZ).strftime("%I:%M:%S %p BD")
 
 def _extract_list(obj) -> list:
     if isinstance(obj, list):
@@ -184,6 +190,32 @@ def _fxtp_headers():
         "Sec-Fetch-Site": "same-origin",
         "X-Gexdash-Direct": "1",
     }
+
+# ================= CLUSTERDELTA MT4 BRIDGE ENDPOINTS =================
+@app.post("/api/clusterdelta-push")
+async def clusterdelta_push(request: Request):
+    global LATEST_CLUSTERDELTA
+    try:
+        data = await request.json()
+        LATEST_CLUSTERDELTA = {
+            "ok": True,
+            "symbol": data.get("symbol", "XAUUSD"),
+            "tf": data.get("tf", 1),
+            "bid": data.get("bid", 0.0),
+            "ask": data.get("ask", 0.0),
+            "time": data.get("time", 0),
+            "volbox0": data.get("volbox0", 0.0),
+            "volbox1": data.get("volbox1", 0.0),
+            "objects": data.get("objects", []),
+            "updated_at": int(time.time()),
+        }
+        return {"ok": True, "received": len(LATEST_CLUSTERDELTA["objects"])}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+@app.get("/api/clusterdelta-live")
+async def clusterdelta_live():
+    return LATEST_CLUSTERDELTA
 
 # ================= QUANT EXTRA CSV READER (VANNA / CHARM / TS / PROB) =================
 _quant_csv_cache = {"mtime": 0.0, "data": None}
@@ -654,8 +686,6 @@ def load_state():
                 if not isinstance(auto_state.get("zone_cooldowns"), dict):
                     auto_state["zone_cooldowns"] = {}
                 auto_state["entry_mode"] = AUTO_ENTRY_MODE
-                # FIXED: env-এর নতুন WHALE_MIN_PREMIUM (100k) সবসময় আপডেট রাখবে
-                auto_state["whale_min_premium"] = WHALE_MIN_PREMIUM
                 for err_k in ("last_error", "otl_error", "market_error", "zones_error", "tg_error"):
                     auto_state.setdefault(err_k, "")
     except Exception:
@@ -693,15 +723,10 @@ def sanitize_price(price: float, source: str):
     _price_guard["last_good_ts"] = now
     return price, ""
 
-# FIXED: ইউনিক ট্রেড আইডি — side ও instrument_class যুক্ত, যাতে একই মিনিটের কোনো অর্ডার বাদ না পড়ে
 def make_trade_id(t: dict) -> str:
     if t.get("id") is not None:
         return str(t["id"])
-    return (
-        f"{t.get('timestamp', '')}|{t.get('symbol', '')}|"
-        f"{t.get('strike', '')}|{t.get('side', '')}|"
-        f"{t.get('instrument_class', '')}|{t.get('premium', '')}|{t.get('size', '')}"
-    )
+    return f"{t.get('timestamp', '')}|{t.get('symbol', '')}|{t.get('strike', '')}|{t.get('premium', '')}|{t.get('size', '')}"
 
 def _normalize_otl_price(val, ref_atm, spot_price, cme_price):
     p = _safe_float(val)
@@ -1138,7 +1163,6 @@ def fetch_structural_zones(spot_price: float, cme_price):
     debug["count"] = len(dedup)
     return dedup, debug
 
-# ================= FIXED WHALE RADAR =================
 def process_whale_alerts(trades: list, spot_price: float, cme_price):
     with state_lock:
         whale_on = bool(auto_state.get("whale_enabled", WHALE_ENABLED))
@@ -1152,7 +1176,7 @@ def process_whale_alerts(trades: list, spot_price: float, cme_price):
     if not seeded:
         with state_lock:
             seen_seed = list(dict.fromkeys([make_trade_id(t) for t in trades if isinstance(t, dict)]))
-            auto_state["sent_whale_ids"] = seen_seed[-1000:]
+            auto_state["sent_whale_ids"] = seen_seed[-300:]
             auto_state["whale_seeded"] = True
             save_state()
         return
@@ -1185,11 +1209,11 @@ def process_whale_alerts(trades: list, spot_price: float, cme_price):
             action = "🔴 LONG PUT (LP) — <i>Bearish Put Sweep</i>"
             sentiment = "BEARISH"
         elif not is_long and not is_call:
-            action = "🟢 SHORT PUT (SP) — <i>Bullish Floor Support</i>"
-            sentiment = "BULLISH"
+            action = "🔵 SHORT PUT (SP) — <i>Bullish / Support Hedge</i>"
+            sentiment = "BULLISH (HEDGE)"
         else:
-            action = "🟠 SHORT CALL (SC) — <i>Bearish Ceiling Cap</i>"
-            sentiment = "BEARISH"
+            action = "🔵 SHORT CALL (SC) — <i>Bearish / Cap Hedge</i>"
+            sentiment = "BEARISH (HEDGE)"
 
         gap_line = ""
         spot_equiv_line = ""
@@ -1201,7 +1225,12 @@ def process_whale_alerts(trades: list, spot_price: float, cme_price):
         elif spot_price:
             gap_line = f"💱 <b>Gold Spot:</b> ${spot_price:.2f}\n"
 
-        bd_time = format_bd_time(t.get("timestamp"))
+        ts_epoch = _parse_ts_to_epoch(t.get("timestamp"))
+        if ts_epoch is not None:
+            bd_time = datetime.fromtimestamp(ts_epoch, tz=BD_TZ).strftime("%I:%M:%S %p BD")
+        else:
+            bd_time = datetime.now(BD_TZ).strftime("%I:%M:%S %p BD")
+
         prem_k = f"${prem/1e6:.2f}M" if prem >= 1e6 else f"${round(prem/1e3)}k"
         msg = (
             f"🐋 <b>GOLD WHALE ALERT — INSTITUTIONAL FLOW</b>\n"
@@ -1223,10 +1252,9 @@ def process_whale_alerts(trades: list, spot_price: float, cme_price):
                 if tid not in sent_set:
                     sent_ids.append(tid)
                     sent_set.add(tid)
-                auto_state["sent_whale_ids"] = sent_ids[-1000:]
+                auto_state["sent_whale_ids"] = sent_ids[-300:]
                 auto_state["last_whale_at"] = bd_time
                 save_state()
-        time.sleep(0.35)
 
 def check_and_manage_trade(price: float):
     with state_lock:
@@ -1813,6 +1841,7 @@ def health():
             "price": auto_state.get("last_price"),
             "gate_status": auto_state.get("gate_status"),
             "fxtp_cookie_set": bool(FXTP_COOKIE or True),
+            "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
             "last_check": auto_state.get("last_check"),
         }
 
@@ -1833,12 +1862,12 @@ def get_auto_gate():
             "tg_configured": bool(BOT_TOKEN and CHANNEL_ID),
             "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE),
             "fxtp_configured": bool(FXTP_COOKIE or True),
+            "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
             "config": {
                 "flow_window_min": FLOW_WINDOW_MINUTES,
                 "flow_ratio_min": FLOW_RATIO_MIN,
                 "min_flow_trades": MIN_FLOW_TRADES,
                 "min_side_premium": MIN_SIDE_PREMIUM,
-                "whale_min_premium": WHALE_MIN_PREMIUM,
                 "zone_tolerance": ZONE_TOLERANCE,
                 "splash_zone_min_net": SPLASH_ZONE_MIN_NET,
                 "require_trend_filter": REQUIRE_TREND_FILTER,
