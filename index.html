@@ -150,7 +150,7 @@
     position: relative; width: 100%; height: 760px; background: #000000;
     border: 1px solid #2b2b2b; border-radius: 6px; overflow: hidden; user-select: none;
   }
-  canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
   canvas.dragging { cursor: grabbing; }
   canvas.ns-resize { cursor: ns-resize; }
 
@@ -507,7 +507,6 @@
 
   function getBDDayKey(tsMs) { return new Date(tsMs + BD_OFFSET_MS).toISOString().slice(0, 10); }
 
-  // FIXED: OTL timestamp জোনলেস হলে UTC ('Z') হিসেবে পার্স করবে এবং ডাবল +6h প্রতিরোধ করবে
   function parseOTLTs(raw) {
     if (raw === null || raw === undefined || raw === '') return NaN;
     let ms = NaN;
@@ -1590,7 +1589,6 @@
         const futPr = getTradeFuturesPrice(t);
         const pr = futuresToSpot(futPr);
         const prem = Number(t.premium) || 0;
-        // FIXED: বাবল কখনোই সর্বশেষ লাইভ ক্যান্ডেলের ডানপাশে যাবে না (Clamped to live candle)
         let gIdx = Math.floor((ts - firstT) / barMs);
         if (gIdx > totalLen - 1) gIdx = totalLen - 1;
         if (gIdx < 0) return;
@@ -1651,6 +1649,43 @@
       const gIdx = Math.round(leftBarIdx + (count - 1) * (i / 6));
       let tsMs = gIdx >= 0 && gIdx < totalLen ? getCandleAt(pack, gIdx).time : (gIdx < 0 ? getCandleAt(pack, 0).time + gIdx * barMsAxis : latest.time + (gIdx - (totalLen - 1)) * barMsAxis);
       ctx.fillText(formatBDTime(tsMs, false), Math.max(4, Math.min(W - PAD_R - 36, toXGlobal(gIdx) - 14)), H - 8);
+    }
+
+    // NEW: INTERACTIVE CROSSHAIR (Horizontal from left Volume Delta to right Price Level + Vertical top-to-bottom)
+    if (mouseX !== null && mouseY !== null && mouseX >= PAD_L && mouseX <= W - PAD_R && mouseY >= PAD_T && mouseY <= subTop + SUB_H) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+      ctx.lineWidth = 1;
+
+      // Vertical line (top to bottom)
+      const vx = Math.round(mouseX) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(vx, PAD_T);
+      ctx.lineTo(vx, subTop + SUB_H);
+      ctx.stroke();
+
+      // Horizontal line (left edge to right price axis) when inside main chart area
+      if (mouseY >= PAD_T && mouseY <= PAD_T + mainH) {
+        const hy = Math.round(mouseY) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(PAD_L, hy);
+        ctx.lineTo(W - PAD_R, hy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const hoverPrice = maxP - ((mouseY - PAD_T) / mainH) * (maxP - minP);
+        drawPill(ctx, hoverPrice.toFixed(2), W - PAD_R + 2, hy, '#1e293b', '#facc15', '#facc15', 'left', 6, 16);
+      }
+
+      // Time pill at bottom axis
+      const gIdxHover = Math.round(leftBarIdx + ((mouseX - PAD_L) / stepX) - 0.5);
+      const hoverTs = (gIdxHover >= 0 && gIdxHover < totalLen)
+        ? getCandleAt(pack, gIdxHover).time
+        : (gIdxHover < 0 ? getCandleAt(pack, 0).time + gIdxHover * barMsAxis : latest.time + (gIdxHover - (totalLen - 1)) * barMsAxis);
+      ctx.setLineDash([]);
+      drawPill(ctx, formatBDTime(hoverTs, false), Math.max(28, Math.min(W - PAD_R - 28, vx)), H - 11, '#1e293b', '#facc15', '#facc15', 'center', 5, 14);
+      ctx.restore();
     }
   }
 
