@@ -314,6 +314,7 @@
       </div>
     </div>
     <div class="plan-actions mono">
+      <span id="activeTradeBadge" style="margin-right:auto;font-size:10.5px;color:#fbbf24;"></span>
       <button class="btn active-green" id="autoTgBtn" onclick="toggleAutoTG()">Auto-TG: ON</button>
       <button class="btn" onclick="lockTradePlan(true)">↻ Re-Lock Entry</button>
       <button class="btn btn-buy" style="padding:4px 10px;font-size:10px;flex:none;" onclick="sendLockedPlanToTG('BUY', false)">Send BUY to TG</button>
@@ -581,6 +582,65 @@
   let lockedPlan = { buy: null, sell: null, cw: null, pw: null, basis: null };
   let autoTGEnabled = true, lastAutoSentKey = '', lastAutoSentTs = 0;
 
+  // NEW: Active trade tracker for automatic TP1 / TP2 / SL / BE updates to Telegram
+  let activeTrade = JSON.parse(localStorage.getItem('gold_active_trade') || 'null');
+  function saveActiveTrade() {
+    if (activeTrade) localStorage.setItem('gold_active_trade', JSON.stringify(activeTrade));
+    else localStorage.removeItem('gold_active_trade');
+    renderActiveTradeBadge();
+  }
+  function renderActiveTradeBadge() {
+    const el = document.getElementById('activeTradeBadge');
+    if (!el) return;
+    if (!activeTrade) { el.textContent = ''; return; }
+    el.textContent = `● ACTIVE ${activeTrade.side}: Entry $${activeTrade.entryMid.toFixed(1)} | SL $${activeTrade.sl.toFixed(1)} | TP1 $${activeTrade.tp1.toFixed(1)}${activeTrade.tp1Hit ? ' (BE)' : ''}`;
+  }
+  function checkActiveTradeUpdates() {
+    if (!activeTrade || !liveSpot) return;
+    const t = activeTrade;
+    const p = liveSpot;
+    let updateMsg = null;
+    let closeTrade = false;
+
+    if (t.side === 'BUY') {
+      if (!t.tp1Hit && p >= t.tp1) {
+        t.tp1Hit = true;
+        t.sl = t.entryMid; // Move SL to Breakeven
+        updateMsg = `✅ TP1 HIT (+$${(t.tp1 - t.entryMid).toFixed(1)}) on BUY!\n🔒 SL moved to Breakeven (BE): $${t.entryMid.toFixed(1)}\nNext Target TP2: $${t.tp2.toFixed(1)}`;
+        saveActiveTrade();
+      } else if (t.tp1Hit && p >= t.tp2) {
+        updateMsg = `🎯 TP2 HIT (+$${(t.tp2 - t.entryMid).toFixed(1)}) on BUY! Trade Closed in FULL PROFIT!`;
+        closeTrade = true;
+      } else if (p <= t.sl) {
+        updateMsg = t.tp1Hit
+          ? `🔒 BREAKEVEN (BE) HIT at $${t.sl.toFixed(1)} on BUY. TP1 already secured.`
+          : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on BUY.`;
+        closeTrade = true;
+      }
+    } else if (t.side === 'SELL') {
+      if (!t.tp1Hit && p <= t.tp1) {
+        t.tp1Hit = true;
+        t.sl = t.entryMid; // Move SL to Breakeven
+        updateMsg = `✅ TP1 HIT (+$${(t.entryMid - t.tp1).toFixed(1)}) on SELL!\n🔒 SL moved to Breakeven (BE): $${t.entryMid.toFixed(1)}\nNext Target TP2: $${t.tp2.toFixed(1)}`;
+        saveActiveTrade();
+      } else if (t.tp1Hit && p <= t.tp2) {
+        updateMsg = `🎯 TP2 HIT (+$${(t.entryMid - t.tp2).toFixed(1)}) on SELL! Trade Closed in FULL PROFIT!`;
+        closeTrade = true;
+      } else if (p >= t.sl) {
+        updateMsg = t.tp1Hit
+          ? `🔒 BREAKEVEN (BE) HIT at $${t.sl.toFixed(1)} on SELL. TP1 already secured.`
+          : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on SELL.`;
+        closeTrade = true;
+      }
+    }
+
+    if (updateMsg) {
+      document.getElementById('note').value = updateMsg;
+      sendSig('UPDATE');
+      if (closeTrade) { activeTrade = null; saveActiveTrade(); }
+    }
+  }
+
   let drawPending = false, kpiTimer = null, pendingKpiPrice = null;
   let tapeRows = [], lastTapeRender = 0, lastLadderRender = 0, latestDVWAP = null;
   let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, depthInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
@@ -733,6 +793,8 @@
     document.getElementById('tp2').value = p.tp2.toFixed(1);
     document.getElementById('note').value = isAuto ? `Auto-Triggered inside locked ${side} zone (${activeContract})` : `Locked ${side} setup (${activeContract})`;
     await sendSig(side);
+    activeTrade = { side, entryLow: p.entryLow, entryHigh: p.entryHigh, entryMid: (p.entryLow + p.entryHigh) / 2, sl: p.sl, tp1: p.tp1, tp2: p.tp2, tp1Hit: false };
+    saveActiveTrade();
   }
 
   function togglePulse() {
@@ -872,7 +934,9 @@
     document.getElementById('kpiFlipVal').textContent = `$${futuresToSpot(dynamicFlip).toFixed(2)}`;
     document.getElementById('kpiFlipDist').textContent = `IV: ${ivTxt} · D-VWAP: ${vwapTxt}`;
     const spotObj = KEY_LEVELS.find(k => k.isSpot); if (spotObj) spotObj.price = syncedPrice;
-    updateBasis(); checkAutoTelegramTrigger();
+    updateBasis();
+    checkActiveTradeUpdates();
+    checkAutoTelegramTrigger();
     const now = Date.now(); if (forceLadder || now - lastLadderRender > 220) { lastLadderRender = now; renderLadder(); updateTradePlanStrip(); }
   }
 
@@ -1651,34 +1715,24 @@
       ctx.fillText(formatBDTime(tsMs, false), Math.max(4, Math.min(W - PAD_R - 36, toXGlobal(gIdx) - 14)), H - 8);
     }
 
-    // NEW: INTERACTIVE CROSSHAIR (Horizontal from left Volume Delta to right Price Level + Vertical top-to-bottom)
+    // INTERACTIVE CROSSHAIR
     if (mouseX !== null && mouseY !== null && mouseX >= PAD_L && mouseX <= W - PAD_R && mouseY >= PAD_T && mouseY <= subTop + SUB_H) {
       ctx.save();
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
       ctx.lineWidth = 1;
 
-      // Vertical line (top to bottom)
       const vx = Math.round(mouseX) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(vx, PAD_T);
-      ctx.lineTo(vx, subTop + SUB_H);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(vx, PAD_T); ctx.lineTo(vx, subTop + SUB_H); ctx.stroke();
 
-      // Horizontal line (left edge to right price axis) when inside main chart area
       if (mouseY >= PAD_T && mouseY <= PAD_T + mainH) {
         const hy = Math.round(mouseY) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(PAD_L, hy);
-        ctx.lineTo(W - PAD_R, hy);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(PAD_L, hy); ctx.lineTo(W - PAD_R, hy); ctx.stroke();
         ctx.setLineDash([]);
-
         const hoverPrice = maxP - ((mouseY - PAD_T) / mainH) * (maxP - minP);
         drawPill(ctx, hoverPrice.toFixed(2), W - PAD_R + 2, hy, '#1e293b', '#facc15', '#facc15', 'left', 6, 16);
       }
 
-      // Time pill at bottom axis
       const gIdxHover = Math.round(leftBarIdx + ((mouseX - PAD_L) / stepX) - 0.5);
       const hoverTs = (gIdxHover >= 0 && gIdxHover < totalLen)
         ? getCandleAt(pack, gIdxHover).time
@@ -1759,7 +1813,7 @@
 
   document.getElementById('manualOffsetInput').value = manualOffset;
   document.getElementById('manualBasisInput').value = manualBasisAdj;
-  syncToggleUI(); renderLadder(); tickClock(); loadKlines(); loadFXTPBars(currentTF); connectTradeWS(); updateSpotOffset(); loadOTL(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
+  syncToggleUI(); renderLadder(); renderActiveTradeBadge(); tickClock(); loadKlines(); loadFXTPBars(currentTF); connectTradeWS(); updateSpotOffset(); loadOTL(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
   setInterval(tickClock, 1000); setInterval(updateSpotOffset, 4000); setInterval(loadOTL, 5000); setInterval(() => loadFXTPBars(currentTF), 10000); setInterval(loadSnapshots, 15000); setInterval(loadQuantExtra, 10000);
   setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000); setInterval(() => loadContractProfile(activeContract), 30000);
   setInterval(loadCME, 60000); setInterval(loadDepth, 3000); setInterval(() => { if (liveFlowPulse && candleFlowPulse.size) scheduleDraw(); }, 300);
