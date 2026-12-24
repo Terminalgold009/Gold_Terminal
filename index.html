@@ -228,6 +228,8 @@
           <span>•</span>
           <span><span class="dot" id="syncDot"></span> <span id="syncText">Connecting OTL...</span></span>
           <span>•</span>
+          <span><span class="dot" id="fxtpDot"></span> <span id="fxtpText">FXTP...</span></span>
+          <span>•</span>
           <span id="offsetInfo" style="color:#fbbf24">Syncing...</span>
           <span>•</span>
           <span id="clock">BD --:--:-- | MT4 --:--:--</span>
@@ -253,7 +255,7 @@
       <button class="btn active-green" id="otlToggleBtn" onclick="toggleOpt('otl')">Splash: ON</button>
       <button class="btn" onclick="exportCSV()" title="Download loaded OTL flow trades as CSV">CSV ↓</button>
       <button class="btn" onclick="resetToLive()" title="Jump to latest live candle & auto scale">⌖ Live</button>
-      <button class="btn" onclick="loadOTL(); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(); loadCME(); loadDepth(); updateSpotOffset(); loadQuantExtra();">↻</button>
+      <button class="btn" onclick="loadOTL(); loadFXTPBars(currentTF); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(); loadCME(); loadDepth(); updateSpotOffset(); loadQuantExtra();">↻</button>
       <button class="btn btn-green" onclick="toggleBot()">@GoldFXZbot</button>
     </div>
   </header>
@@ -622,13 +624,11 @@
     btn.classList.toggle('active-green', autoTGEnabled);
   }
 
-  // ✅ FIXED: SELL Entry ALWAYS ABOVE Live Spot | BUY Entry ALWAYS BELOW Live Spot
   function lockTradePlan(force = false) {
     if (!liveSpot || !putWallPrice || !callWallPrice) return;
     const rHalf = v => Math.round(v * 2) / 2;
     const currentBasis = getEffectiveBasis();
 
-    // Check if existing locked plan became invalid relative to liveSpot
     const invalidSell = lockedPlan.sell && lockedPlan.sell.entryLow < liveSpot - 1.0;
     const invalidBuy = lockedPlan.buy && lockedPlan.buy.entryHigh > liveSpot + 1.0;
     const wallChanged = lockedPlan.cw !== callWallPrice || lockedPlan.pw !== putWallPrice || Math.abs((lockedPlan.basis || 0) - currentBasis) > 0.4;
@@ -650,17 +650,14 @@
     const emMaxSpot = latestSnapshot && latestSnapshot.max_1d ? futuresToSpot(Number(latestSnapshot.max_1d)) : NaN;
     const emMinSpot = latestSnapshot && latestSnapshot.min_1d ? futuresToSpot(Number(latestSnapshot.min_1d)) : NaN;
 
-    // Collect valid resistance levels STRICTLY ABOVE liveSpot for SELL
     const resistances = [cwSpot, vwap, emMaxSpot, flipSpot]
       .filter(p => isFinite(p) && p >= spot + 1.5 && p <= spot + 60)
       .sort((a, b) => a - b);
 
-    // Collect valid support levels STRICTLY BELOW liveSpot for BUY
     const supports = [pwSpot, vwap, emMinSpot, flipSpot]
       .filter(p => isFinite(p) && p <= spot - 1.5 && p >= spot - 60)
       .sort((a, b) => b - a);
 
-    // --- SELL ZONE (Always above liveSpot, TP always below entry) ---
     const sellAnchor = resistances.length ? resistances[0] : (spot + 5.5);
     const sellHigh = rHalf(sellAnchor);
     const sellLow = rHalf(Math.max(spot + 0.5, sellHigh - 2.5));
@@ -668,7 +665,6 @@
     const sellTP1 = rHalf(supports.length ? Math.min(sellLow - 6.0, supports[0]) : (sellLow - 10.0));
     const sellTP2 = rHalf(Math.min(sellTP1 - 6.0, supports.length > 1 ? supports[1] : (sellTP1 - 12.0)));
 
-    // --- BUY ZONE (Always below liveSpot, TP always above entry) ---
     const buyAnchor = supports.length ? supports[0] : (spot - 5.5);
     const buyLow = rHalf(buyAnchor);
     const buyHigh = rHalf(Math.min(spot - 0.5, buyLow + 2.5));
@@ -793,7 +789,12 @@
     kpiTimer = setTimeout(() => { kpiTimer = null; if (pendingKpiPrice !== null) { updateKPIPriceDisplay(pendingKpiPrice, false); pendingKpiPrice = null; } }, 100);
   }
 
-  function setTF(tf) { currentTF = tf; document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf)); loadKlines(); }
+  function setTF(tf) {
+    currentTF = tf;
+    document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf));
+    loadKlines();
+    loadFXTPBars(tf);
+  }
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
   function resetToLive() { viewOffset = -10; viewCount = DEFAULT_VIEW_COUNT; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
   function toggleOpt(key) { OPTS[key] = !OPTS[key]; syncToggleUI(); scheduleDraw(); }
@@ -1020,6 +1021,7 @@
     const ws = new WebSocket(`wss://stream.binance.com:9443/ws/paxgusdt@kline_${tf}`); klineWS = ws;
     ws.onopen = () => { if (klineWS === ws && currentTF === tf) { dot.className = 'dot ws'; txt.textContent = `WS ${tf.toUpperCase()}`; } };
     ws.onmessage = (evt) => {
+      if (fxtpActive) return; // FXTP active thakle Binance candle overwrite korbe na
       if (klineWS !== ws || currentTF !== tf || isLoadingKlines || !rawCandles.length) return;
       try {
         const msg = JSON.parse(evt.data); if (!msg.k || msg.k.i !== tf) return;
@@ -1053,23 +1055,25 @@
       try {
         const t = JSON.parse(evt.data), price = parseFloat(t.p), qty = parseFloat(t.q), usd = price * qty, isSell = Boolean(t.m);
         if (isNaN(price) || price <= 0) return;
-        if (!isLoadingKlines && rawCandles.length && Math.abs(price - rawCandles[rawCandles.length - 1].close) > 25) return;
-        lastAggTradeTs = Date.now(); latestRawPrice = price; liveSpot = price + effOffset();
-        const tfMs = TF_MS[currentTF] || 60000, barTime = Math.floor(t.T / tfMs) * tfMs;
-        if (!isLoadingKlines && rawCandles.length) {
-          const last = rawCandles[rawCandles.length - 1], safeQty = (!isNaN(qty) && qty > 0) ? qty : 0;
-          if (barTime === last.time) {
-            last.close = price; if (price > last.high) last.high = price; if (price < last.low) last.low = price;
-            last.vol = (last.vol || 0) + safeQty; if (!isSell) last.buyVol = (last.buyVol || 0) + safeQty; else last.buyVol = Math.min(last.vol, last.buyVol || 0);
-          } else if (barTime > last.time && (barTime - last.time) <= tfMs * 3) {
-            rawCandles.push({ time: barTime, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price, vol: safeQty, buyVol: isSell ? 0 : safeQty });
-            if (rawCandles.length > 600) rawCandles.shift();
-            markCandlesDirty();
+        if (!fxtpActive && !isLoadingKlines && rawCandles.length && Math.abs(price - rawCandles[rawCandles.length - 1].close) > 25) return;
+        if (!fxtpActive) {
+          lastAggTradeTs = Date.now(); latestRawPrice = price; liveSpot = price + effOffset();
+          const tfMs = TF_MS[currentTF] || 60000, barTime = Math.floor(t.T / tfMs) * tfMs;
+          if (!isLoadingKlines && rawCandles.length) {
+            const last = rawCandles[rawCandles.length - 1], safeQty = (!isNaN(qty) && qty > 0) ? qty : 0;
+            if (barTime === last.time) {
+              last.close = price; if (price > last.high) last.high = price; if (price < last.low) last.low = price;
+              last.vol = (last.vol || 0) + safeQty; if (!isSell) last.buyVol = (last.buyVol || 0) + safeQty; else last.buyVol = Math.min(last.vol, last.buyVol || 0);
+            } else if (barTime > last.time && (barTime - last.time) <= tfMs * 3) {
+              rawCandles.push({ time: barTime, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price, vol: safeQty, buyVol: isSell ? 0 : safeQty });
+              if (rawCandles.length > 600) rawCandles.shift();
+              markCandlesDirty();
+            }
+            const prevPulse = candleFlowPulse.get(barTime) || { side: null, burst: 0, until: 0 }, sideNow = isSell ? 'SELL' : 'BUY';
+            candleFlowPulse.set(barTime, { side: sideNow, burst: (prevPulse.side === sideNow ? prevPulse.burst : 0) + (usd >= 500 ? usd : qty * 100), until: Date.now() + 2400 });
+            if (candleFlowPulse.size > 400) candleFlowPulse.delete(candleFlowPulse.keys().next().value);
+            scheduleKpiUpdate(liveSpot); scheduleDraw();
           }
-          const prevPulse = candleFlowPulse.get(barTime) || { side: null, burst: 0, until: 0 }, sideNow = isSell ? 'SELL' : 'BUY';
-          candleFlowPulse.set(barTime, { side: sideNow, burst: (prevPulse.side === sideNow ? prevPulse.burst : 0) + (usd >= 500 ? usd : qty * 100), until: Date.now() + 2400 });
-          if (candleFlowPulse.size > 400) candleFlowPulse.delete(candleFlowPulse.keys().next().value);
-          scheduleKpiUpdate(liveSpot); scheduleDraw();
         }
         if (usd >= 500) { tapeRows.unshift({ time: t.T, rawPrice: price, usd, isSell }); if (tapeRows.length > 16) tapeRows.pop(); if (Date.now() - lastTapeRender > 220) { lastTapeRender = Date.now(); renderTape(); } }
       } catch (e) {}
@@ -1100,7 +1104,62 @@
     } catch (e) {} finally { depthInFlight = false; }
   }
 
+  // ================= FXTP STREAM (XAUUSD CFD) =================
+  let fxtpInFlight = false, fxtpActive = false;
+  async function loadFXTPBars(tfStr) {
+    if (fxtpInFlight) return false;
+    fxtpInFlight = true;
+    const dot = document.getElementById('fxtpDot');
+    const txt = document.getElementById('fxtpText');
+    const tfMap = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60 };
+    const tfNum = tfMap[tfStr || currentTF] || 5;
+    try {
+      const r = await fetchWithTimeout(`/api/fxtp-bars?tf=${tfNum}&bars=300`, {}, 8000);
+      const d = await r.json();
+      if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
+        if (dot) dot.classList.add('err');
+        if (txt) txt.textContent = d?.error ? 'FXTP Err' : 'FXTP Off';
+        fxtpActive = false;
+        return false;
+      }
+      if (dot) dot.classList.remove('err');
+      if (txt) txt.textContent = `FXTP ${d.sym || 'XAUUSD'} (${d.candles.length})`;
+      fxtpActive = true;
+      rawCandles = d.candles.map(c => ({
+        time: Number(c.time),
+        open: Number(c.open),
+        high: Number(c.high),
+        low: Number(c.low),
+        close: Number(c.close),
+        vol: Number(c.vol || 0),
+        buyVol: Number(c.vol || 0) * 0.5
+      }));
+      latestRawPrice = rawCandles[rawCandles.length - 1].close;
+      priceOffset = 0; // আসল XAUUSD তাই কোনো offset লাগবে না
+      offsetInitialized = true;
+      liveSpot = latestRawPrice + manualOffset;
+      markCandlesDirty();
+      updateOffsetBadge();
+      updateAutoBasisFromOTL();
+      const hi = Math.max(...rawCandles.map(c => c.high + manualOffset));
+      const lo = Math.min(...rawCandles.map(c => c.low + manualOffset));
+      document.getElementById('kpiRange').textContent = `FXTP ${(tfStr || currentTF).toUpperCase()}: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
+      updateKPIPriceDisplay(liveSpot, true);
+      updateQuantAnalytics();
+      scheduleDraw();
+      return true;
+    } catch (e) {
+      if (dot) dot.classList.add('err');
+      if (txt) txt.textContent = 'FXTP Offline';
+      fxtpActive = false;
+      return false;
+    } finally {
+      fxtpInFlight = false;
+    }
+  }
+
   async function loadKlines() {
+    if (fxtpActive) return;
     const tf = currentTF, seq = ++klineSeq; isLoadingKlines = true;
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     if (klineWS) { klineWS.onclose = null; klineWS.onerror = null; klineWS.close(); klineWS = null; }
@@ -1122,6 +1181,7 @@
   }
 
   async function updateSpotOffset() {
+    if (fxtpActive) return;
     if (offsetInFlight) return; offsetInFlight = true;
     try {
       let fetchedPrice = null;
@@ -1638,8 +1698,8 @@
 
   document.getElementById('manualOffsetInput').value = manualOffset;
   document.getElementById('manualBasisInput').value = manualBasisAdj;
-  syncToggleUI(); renderLadder(); tickClock(); loadKlines(); connectTradeWS(); updateSpotOffset(); loadOTL(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
-  setInterval(tickClock, 1000); setInterval(updateSpotOffset, 4000); setInterval(loadOTL, 5000); setInterval(loadSnapshots, 15000); setInterval(loadQuantExtra, 10000);
+  syncToggleUI(); renderLadder(); tickClock(); loadKlines(); loadFXTPBars(currentTF); connectTradeWS(); updateSpotOffset(); loadOTL(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
+  setInterval(tickClock, 1000); setInterval(updateSpotOffset, 4000); setInterval(loadOTL, 5000); setInterval(() => loadFXTPBars(currentTF), 10000); setInterval(loadSnapshots, 15000); setInterval(loadQuantExtra, 10000);
   setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000); setInterval(() => loadContractProfile(activeContract), 30000);
   setInterval(loadCME, 60000); setInterval(loadDepth, 3000); setInterval(() => { if (liveFlowPulse && candleFlowPulse.size) scheduleDraw(); }, 300);
   window.addEventListener('resize', scheduleDraw);
