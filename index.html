@@ -526,7 +526,6 @@
         if (isNaN(ms)) ms = Date.parse(iso);
       }
     }
-    // অটো ফিউচার-গার্ড: বাবলের সময় বর্তমান সময়ের চেয়ে ১০ মিনিটের বেশি এগিয়ে থাকলে -6h সমন্বয়
     if (!isNaN(ms)) {
       const refNow = (typeof rawCandles !== 'undefined' && rawCandles.length)
         ? rawCandles[rawCandles.length - 1].time
@@ -1123,7 +1122,6 @@
     } catch (e) {} finally { depthInFlight = false; }
   }
 
-  // ================= FXTP STREAM (XAUUSD CFD) =================
   let fxtpInFlight = false, fxtpActive = false;
   async function loadFXTPBars(tfStr) {
     if (fxtpInFlight) return false;
@@ -1592,7 +1590,10 @@
         const futPr = getTradeFuturesPrice(t);
         const pr = futuresToSpot(futPr);
         const prem = Number(t.premium) || 0;
-        const gIdx = Math.floor((ts - firstT) / barMs);
+        // FIXED: বাবল কখনোই সর্বশেষ লাইভ ক্যান্ডেলের ডানপাশে যাবে না (Clamped to live candle)
+        let gIdx = Math.floor((ts - firstT) / barMs);
+        if (gIdx > totalLen - 1) gIdx = totalLen - 1;
+        if (gIdx < 0) return;
         const x = toXGlobal(gIdx);
         const y = toY(pr);
         const r = splashRadius(prem);
