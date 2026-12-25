@@ -1456,7 +1456,7 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // FP Markets MT4 Volume Profile / MarketProfile (Exact Mirror)
+    // FP Markets MT4 Volume Profile / MarketProfile (Exact Mirror - Fixed)
     if (OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
       ctx.save();
       const mqlColorToHex = (c) => {
@@ -1468,25 +1468,68 @@
 
       const barMsAxis = TF_MS[currentTF] || 60000;
 
-      // MQL4: OBJ_RECTANGLE = 16 (Histogram Bars), OBJ_TREND = 2 / OBJ_HLINE = 1 (POC Lines)
-      const listToDraw = clusterDeltaObjects.filter(obj => {
-        const t = Number(obj.type);
-        const nm = String(obj.name || '').toLowerCase();
-        return t === 16 || t === 2 || t === 1 || nm.includes('poc') || nm.includes('mp') || nm.includes('vp');
-      });
+      // শুধু আসল Volume Profile Rectangle বার (type 16) এবং POC/Level লাইন (type 1, 2) নাও
+      const rectBars = [];
+      const lineObjs = [];
 
-      listToDraw.forEach(obj => {
+      clusterDeltaObjects.forEach(obj => {
+        const t = Number(obj.type);
         const p1 = Number(obj.price);
         const p2 = Number(obj.price2 || p1);
         if (!isFinite(p1) || p1 <= 0) return;
 
+        const nm = String(obj.name || '').toLowerCase();
+        const isLine = t === 1 || Math.abs(p1 - p2) < 0.05 || nm.includes('poc');
+
+        if (isLine) {
+          lineObjs.push(obj);
+        } else if (t === 16) {
+          // অতিরিক্ত বড়/পুরো চার্ট-জুড়ে থাকা ব্যাকগ্রাউন্ড বক্স বাদ দাও
+          if (Math.abs(p1 - p2) <= 2.5) {
+            rectBars.push(obj);
+          }
+        }
+      });
+
+      // ১. আগে Histogram বারগুলো আঁকো (সঠিক X পজিশন ও সীমিত প্রস্থসহ)
+      rectBars.forEach(obj => {
+        const p1 = Number(obj.price);
+        const p2 = Number(obj.price2 || p1);
         const prTop = Math.max(p1, p2);
         const prBot = Math.min(p1, p2);
         if (prBot > maxP || prTop < minP) return;
 
+        const t1Raw = Number(obj.time || 0);
+        const t2Raw = Number(obj.time2 || obj.time || 0);
+        const t1Ms = t1Raw * (t1Raw > 0 && t1Raw < 1e12 ? 1000 : 1);
+        const t2Ms = t2Raw * (t2Raw > 0 && t2Raw < 1e12 ? 1000 : 1);
+        if (t1Ms <= 0 || t2Ms <= t1Ms) return;
+
+        const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
+        const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
+        if (i1 < 0 || i2 < 0) return;
+
+        const x1 = toXGlobal(i1);
+        const x2 = toXGlobal(i2);
+        const leftX = Math.min(x1, x2);
+        // স্ক্রিনের বাইরে চলে যাওয়া বা অস্বাভাবিক চওড়া বার আটকে দাও
+        const rawW = Math.abs(x2 - x1);
+        if (rawW <= 0 || rawW > plotW * 0.75) return;
+
         const y1 = toY(prTop);
         const y2 = toY(prBot);
-        const isLine = Number(obj.type) === 1 || Math.abs(prTop - prBot) < 0.05 || String(obj.name || '').toLowerCase().includes('poc');
+        const h = Math.max(1.5, Math.min(8, Math.abs(y2 - y1)));
+
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = mqlColorToHex(obj.color);
+        ctx.fillRect(leftX, Math.min(y1, y2), Math.max(2, rawW), h);
+      });
+
+      // ২. এরপর POC / রেড লাইনগুলো উপরে আঁকো
+      lineObjs.forEach(obj => {
+        const p1 = Number(obj.price);
+        if (p1 < minP || p1 > maxP) return;
+        const y = toY(p1);
         const col = mqlColorToHex(obj.color);
 
         const t1Raw = Number(obj.time || 0);
@@ -1494,39 +1537,28 @@
         const t1Ms = t1Raw * (t1Raw > 0 && t1Raw < 1e12 ? 1000 : 1);
         const t2Ms = t2Raw * (t2Raw > 0 && t2Raw < 1e12 ? 1000 : 1);
 
-        if (isLine) {
-          ctx.globalAlpha = 0.90;
-          ctx.strokeStyle = col === 'rgb(0,0,0)' ? '#ff2222' : col;
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          if (t1Ms > 0 && t2Ms > t1Ms) {
-            const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
-            const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
-            if (i1 >= 0 && i2 >= 0) {
-              ctx.moveTo(Math.min(toXGlobal(i1), toXGlobal(i2)), y1);
-              ctx.lineTo(Math.max(toXGlobal(i1), toXGlobal(i2)), y1);
-            } else {
-              ctx.moveTo(PAD_L, y1); ctx.lineTo(W - PAD_R, y1);
-            }
-          } else {
-            ctx.moveTo(PAD_L, y1); ctx.lineTo(W - PAD_R, y1);
-          }
-          ctx.stroke();
-        } else if (t1Ms > 0 && t2Ms > t1Ms) {
+        ctx.globalAlpha = 0.90;
+        ctx.strokeStyle = col === 'rgb(0,0,0)' ? '#ff2222' : col;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+
+        if (t1Ms > 0 && t2Ms > t1Ms) {
           const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
           const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
           if (i1 >= 0 && i2 >= 0) {
-            const x1 = toXGlobal(i1);
-            const x2 = toXGlobal(i2);
-            const leftX = Math.min(x1, x2);
-            const width = Math.max(2, Math.abs(x2 - x1));
-            const h = Math.max(2, Math.abs(y2 - y1));
-            ctx.globalAlpha = 0.65;
-            ctx.fillStyle = col;
-            ctx.fillRect(leftX, Math.min(y1, y2), width, h);
+            ctx.moveTo(Math.min(toXGlobal(i1), toXGlobal(i2)), y);
+            ctx.lineTo(Math.max(toXGlobal(i1), toXGlobal(i2)), y);
+          } else {
+            ctx.moveTo(PAD_L, y);
+            ctx.lineTo(W - PAD_R, y);
           }
+        } else {
+          ctx.moveTo(PAD_L, y);
+          ctx.lineTo(W - PAD_R, y);
         }
+        ctx.stroke();
       });
+
       ctx.restore();
     }
 
