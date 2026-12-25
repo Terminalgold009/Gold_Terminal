@@ -76,7 +76,17 @@ MAX_SINGLE_TICK_JUMP = float(os.getenv("MAX_SINGLE_TICK_JUMP", "12.0"))
 CONFIRM_TICKS = int(os.getenv("CONFIRM_TICKS", "2"))                   # 2 consecutive ticks (~6s)
 
 STATE_FILE = "auto_state.json"
+MT4_HISTORY_FILE = "mt4_candles_history.json"
+MAX_CANDLES_PER_TF = 10000
 BD_TZ = timezone(timedelta(hours=6))
+
+TF_MS = {
+    "1m": 60_000,
+    "5m": 300_000,
+    "15m": 900_000,
+    "30m": 1_800_000,
+    "1h": 3_600_000,
+}
 
 # ================= CLUSTERDELTA LIVE BRIDGE STATE =================
 LATEST_CLUSTERDELTA = {
@@ -92,14 +102,175 @@ LATEST_CLUSTERDELTA = {
     "updated_at": 0,
 }
 
-# ================= MT4 LIVE CANDLES BRIDGE STATE =================
-LATEST_MT4_CANDLES = {
+# ================= MT4 LIVE CANDLES BRIDGE STATE (PER-TF HISTORY) =================
+mt4_candles_lock = threading.Lock()
+MT4_CANDLES_BY_TF = {tf: {} for tf in TF_MS}  # { "1m": {time_ms: candle_dict}, ... }
+MT4_META = {
     "ok": False,
     "symbol": "XAUUSD",
-    "tf": "5m",
-    "candles": [],
     "updated_at": 0,
+    "last_push_tf": "1m",
 }
+_last_mt4_disk_save = 0.0
+
+def _normalize_tf(tf_raw) -> str:
+    s = str(tf_raw or "").strip().lower()
+    mapping = {
+        "1": "1m", "m1": "1m", "1m": "1m", "1min": "1m",
+        "5": "5m", "m5": "5m", "5m": "5m", "5min": "5m",
+        "15": "15m", "m15": "15m", "15m": "15m", "15min": "15m",
+        "30": "30m", "m30": "30m", "30m": "30m", "30min": "30m",
+        "60": "1h", "h1": "1h", "1h": "1h", "60m": "1h",
+    }
+    return mapping.get(s, "1m")
+
+def _normalize_candle(c: dict):
+    if not isinstance(c, dict):
+        return None
+    try:
+        t_raw = float(c.get("time", 0))
+        if t_raw <= 0:
+            return None
+        t_ms = int(t_raw * 1000) if t_raw < 1e12 else int(t_raw)
+        o = float(c.get("open", 0))
+        h = float(c.get("high", o))
+        l = float(c.get("low", o))
+        cl = float(c.get("close", o))
+        vol = float(c.get("vol", c.get("volume", 0)) or 0)
+        bvol = float(c.get("buyVol", c.get("buy_vol", 0)) or 0)
+        if not (math.isfinite(o) and math.isfinite(h) and math.isfinite(l) and math.isfinite(cl)):
+            return None
+        return {
+            "time": t_ms,
+            "open": o,
+            "high": h,
+            "low": l,
+            "close": cl,
+            "vol": max(0.0, vol),
+            "buyVol": max(0.0, min(vol, bvol)) if vol > 0 else 0.0,
+        }
+    except Exception:
+        return None
+
+def _detect_tf_from_candles(candles: list, fallback_tf: str) -> str:
+    if len(candles) >= 2:
+        diffs = []
+        for i in range(1, min(len(candles), 30)):
+            d = abs(candles[i]["time"] - candles[i - 1]["time"])
+            if d > 0:
+                diffs.append(d)
+        if diffs:
+            diffs.sort()
+            med = diffs[len(diffs) // 2]
+            best_tf = min(TF_MS.keys(), key=lambda k: abs(TF_MS[k] - med))
+            if abs(TF_MS[best_tf] - med) <= TF_MS[best_tf] * 0.35:
+                return best_tf
+    return fallback_tf
+
+def _resample_candles(m1_list: list, target_tf: str) -> list:
+    bar_ms = TF_MS.get(target_tf, 60_000)
+    if bar_ms <= 60_000 or not m1_list:
+        return list(m1_list)
+    buckets = {}
+    for c in m1_list:
+        bt = (c["time"] // bar_ms) * bar_ms
+        b = buckets.get(bt)
+        if b is None:
+            buckets[bt] = {
+                "time": bt,
+                "open": c["open"],
+                "high": c["high"],
+                "low": c["low"],
+                "close": c["close"],
+                "vol": c["vol"],
+                "buyVol": c["buyVol"],
+            }
+        else:
+            if c["high"] > b["high"]:
+                b["high"] = c["high"]
+            if c["low"] < b["low"]:
+                b["low"] = c["low"]
+            b["close"] = c["close"]
+            b["vol"] += c["vol"]
+            b["buyVol"] += c["buyVol"]
+    return sorted(buckets.values(), key=lambda x: x["time"])
+
+def _save_mt4_history(force: bool = False):
+    global _last_mt4_disk_save
+    now = time.time()
+    if not force and (now - _last_mt4_disk_save < 15.0):
+        return
+    _last_mt4_disk_save = now
+    tmp = f"{MT4_HISTORY_FILE}.tmp"
+    try:
+        payload = {
+            "symbol": MT4_META["symbol"],
+            "updated_at": MT4_META["updated_at"],
+            "by_tf": {
+                tf: sorted(cmap.values(), key=lambda x: x["time"])[-MAX_CANDLES_PER_TF:]
+                for tf, cmap in MT4_CANDLES_BY_TF.items()
+            },
+        }
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(tmp, MT4_HISTORY_FILE)
+    except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+
+def _load_mt4_history():
+    if not os.path.exists(MT4_HISTORY_FILE):
+        return
+    try:
+        with open(MT4_HISTORY_FILE, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        by_tf = payload.get("by_tf", {})
+        loaded_any = False
+        with mt4_candles_lock:
+            for tf in TF_MS:
+                items = by_tf.get(tf, [])
+                if isinstance(items, list):
+                    for raw in items:
+                        c = _normalize_candle(raw)
+                        if c:
+                            MT4_CANDLES_BY_TF[tf][c["time"]] = c
+                            loaded_any = True
+            if loaded_any:
+                MT4_META["ok"] = True
+                MT4_META["symbol"] = str(payload.get("symbol", "XAUUSD"))
+                MT4_META["updated_at"] = int(payload.get("updated_at", int(time.time())))
+    except Exception:
+        pass
+
+def _merge_candles_into_tf(tf: str, candles: list):
+    cmap = MT4_CANDLES_BY_TF[tf]
+    for c in candles:
+        cmap[c["time"]] = c
+    if len(cmap) > MAX_CANDLES_PER_TF:
+        keys_to_drop = sorted(cmap.keys())[:-MAX_CANDLES_PER_TF]
+        for k in keys_to_drop:
+            del cmap[k]
+
+def _get_tf_candles_list(tf: str, limit: int = 5000) -> list:
+    tf = _normalize_tf(tf)
+    with mt4_candles_lock:
+        native = sorted(MT4_CANDLES_BY_TF[tf].values(), key=lambda x: x["time"])
+        if tf == "1m":
+            return native[-limit:] if limit > 0 else native
+        m1_sorted = sorted(MT4_CANDLES_BY_TF["1m"].values(), key=lambda x: x["time"])
+
+    resampled = _resample_candles(m1_sorted, tf) if m1_sorted else []
+    if resampled and native:
+        merged = {c["time"]: c for c in resampled}
+        for c in native:
+            merged[c["time"]] = c
+        out = sorted(merged.values(), key=lambda x: x["time"])
+    else:
+        out = native if len(native) >= len(resampled) else resampled
+    return out[-limit:] if limit > 0 else out
 
 # ================= HELPERS =================
 def _esc(val) -> str:
@@ -200,32 +371,76 @@ async def clusterdelta_push(request: Request):
         return {"ok": False, "error": str(e)}
 
 @app.get("/api/clusterdelta-live")
-async def clusterdelta_live():
+def clusterdelta_live():
     return LATEST_CLUSTERDELTA
 
 # ================= MT4 CANDLES BRIDGE ENDPOINTS =================
 @app.post("/api/mt4-candles-push")
 async def mt4_candles_push(request: Request):
-    global LATEST_MT4_CANDLES
     try:
         data = await request.json()
         raw_candles = data.get("candles", [])
         if not isinstance(raw_candles, list):
             return {"ok": False, "error": "candles must be a list"}
-        LATEST_MT4_CANDLES = {
+
+        parsed = []
+        for rc in raw_candles:
+            nc = _normalize_candle(rc)
+            if nc is not None:
+                parsed.append(nc)
+
+        if not parsed:
+            return {"ok": False, "error": "No valid candles in payload"}
+
+        parsed.sort(key=lambda x: x["time"])
+        req_tf = _normalize_tf(data.get("tf", "1m"))
+        detected_tf = _detect_tf_from_candles(parsed, req_tf)
+
+        with mt4_candles_lock:
+            _merge_candles_into_tf(detected_tf, parsed)
+            # If M1 candles arrive, auto-update all higher timeframes (5m, 15m, 30m, 1h)
+            if detected_tf == "1m":
+                m1_all = sorted(MT4_CANDLES_BY_TF["1m"].values(), key=lambda x: x["time"])
+                for htf in ("5m", "15m", "30m", "1h"):
+                    _merge_candles_into_tf(htf, _resample_candles(m1_all, htf))
+
+            MT4_META["ok"] = True
+            MT4_META["symbol"] = str(data.get("symbol", "XAUUSD"))
+            MT4_META["updated_at"] = int(time.time())
+            MT4_META["last_push_tf"] = detected_tf
+            counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
+
+        _save_mt4_history(force=False)
+        return {
             "ok": True,
-            "symbol": str(data.get("symbol", "XAUUSD")),
-            "tf": str(data.get("tf", "5m")),
-            "candles": raw_candles,
-            "updated_at": int(time.time()),
+            "received": len(parsed),
+            "stored_tf": detected_tf,
+            "counts": counts,
         }
-        return {"ok": True, "received": len(raw_candles)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
 @app.get("/api/mt4-candles")
-async def get_mt4_candles():
-    return LATEST_MT4_CANDLES
+async def get_mt4_candles(
+    tf: str = Query("5m"),
+    limit: int = Query(5000, ge=1, le=MAX_CANDLES_PER_TF),
+):
+    norm_tf = _normalize_tf(tf)
+    candles = _get_tf_candles_list(norm_tf, limit=limit)
+    with mt4_candles_lock:
+        counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
+        symbol = MT4_META["symbol"]
+        updated_at = MT4_META["updated_at"]
+        ok = bool(MT4_META["ok"] or len(candles) > 0)
+    return {
+        "ok": ok,
+        "symbol": symbol,
+        "tf": norm_tf,
+        "count": len(candles),
+        "counts": counts,
+        "candles": candles,
+        "updated_at": updated_at,
+    }
 
 # ================= QUANT EXTRA CSV READER (VANNA / CHARM / TS / PROB) =================
 _quant_csv_cache = {"mtime": 0.0, "data": None}
@@ -1790,20 +2005,24 @@ def auto_signal_loop():
 @app.on_event("startup")
 def start_auto_engine():
     load_state()
+    _load_mt4_history()
     t = threading.Thread(target=auto_signal_loop, daemon=True)
     t.start()
 
 # ================= STATUS & CONTROL ENDPOINTS =================
 @app.get("/health")
 def health():
+    with mt4_candles_lock:
+        counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
+        mt4_ok = bool(MT4_META.get("ok"))
     with state_lock:
         return {
             "ok": True,
             "price": auto_state.get("last_price"),
             "gate_status": auto_state.get("gate_status"),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
-            "mt4_candles_ok": bool(LATEST_MT4_CANDLES.get("ok")),
-            "mt4_candles_count": len(LATEST_MT4_CANDLES.get("candles", [])),
+            "mt4_candles_ok": mt4_ok,
+            "mt4_candles_counts": counts,
             "last_check": auto_state.get("last_check"),
         }
 
@@ -1817,6 +2036,9 @@ def get_auto_status():
 
 @app.get("/api/auto-gate")
 def get_auto_gate():
+    with mt4_candles_lock:
+        counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
+        mt4_ok = bool(MT4_META.get("ok"))
     with state_lock:
         return {
             "enabled": auto_state.get("enabled"),
@@ -1824,8 +2046,8 @@ def get_auto_gate():
             "tg_configured": bool(BOT_TOKEN and CHANNEL_ID),
             "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
-            "mt4_candles_ok": bool(LATEST_MT4_CANDLES.get("ok")),
-            "mt4_candles_count": len(LATEST_MT4_CANDLES.get("candles", [])),
+            "mt4_candles_ok": mt4_ok,
+            "mt4_candles_counts": counts,
             "config": {
                 "flow_window_min": FLOW_WINDOW_MINUTES,
                 "flow_ratio_min": FLOW_RATIO_MIN,
