@@ -374,8 +374,8 @@
       <div class="panel">
         <div class="chart-toolbar">
           <div class="tf-group mono" id="tfButtons">
-            <button class="tf-btn active" data-tf="1m" onclick="setTF('1m')">1M</button>
-            <button class="tf-btn" data-tf="5m" onclick="setTF('5m')">5M</button>
+            <button class="tf-btn" data-tf="1m" onclick="setTF('1m')">1M</button>
+            <button class="tf-btn active" data-tf="5m" onclick="setTF('5m')">5M</button>
             <button class="tf-btn" data-tf="15m" onclick="setTF('15m')">15M</button>
             <button class="tf-btn" data-tf="30m" onclick="setTF('30m')">30M</button>
             <button class="tf-btn" data-tf="1h" onclick="setTF('1h')">1H</button>
@@ -587,7 +587,7 @@
   let dynamicFlip = 3613.50;
   const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 86, GAP_H = 10;
 
-  let currentTF = '1m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
+  let currentTF = '5m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
   let callWallPrice = 3650.0, putWallPrice = 3600.0;
   let liveSpot = null, lastGoldXauRaw = null, latestRawPrice = null, cmePrice = null, rawCandles = [];
   let priceOffset = 0, offsetInitialized = false, pendingOffsetJump = null;
@@ -1374,7 +1374,19 @@
     let cMin = Infinity, cMax = -Infinity;
     candles.forEach(c => { if (c.low < cMin) cMin = c.low; if (c.high > cMax) cMax = c.high; });
     if (!isFinite(cMin)) { cMin = latest.low - 5; cMax = latest.high + 5; }
-    const padPrice = Math.max(1.5, cMax - cMin) * 0.14;
+
+    // Auto-include nearby Key Levels (CW, PW, Flip, POC, etc.) inside price scale
+    if (OPTS.levels && KEY_LEVELS.length) {
+      const refSpot = latest.close;
+      KEY_LEVELS.forEach(lvl => {
+        if (!lvl.isSpot && isFinite(lvl.price) && Math.abs(lvl.price - refSpot) <= 45) {
+          if (lvl.price < cMin) cMin = lvl.price;
+          if (lvl.price > cMax) cMax = lvl.price;
+        }
+      });
+    }
+
+    const padPrice = Math.max(3.0, cMax - cMin) * 0.12;
     const baseMid = (cMin - padPrice + cMax + padPrice) / 2, baseSpan = Math.max(1.0, (cMax + padPrice) - (cMin - padPrice));
     lastBaseSpan = baseSpan;
     const effSpan = baseSpan * priceZoom, effMid = baseMid + pricePan, minP = effMid - effSpan / 2, maxP = effMid + effSpan / 2;
