@@ -593,7 +593,8 @@
   }
 
   let dynamicFlip = 3613.50;
-  const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 86, GAP_H = 10;
+  // SUB_H & GAP_H set to 0 to completely remove bottom VOLUME x DELTA panel
+  const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 0, GAP_H = 0;
 
   let currentTF = '5m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
   let callWallPrice = 3650.0, putWallPrice = 3600.0;
@@ -1201,7 +1202,6 @@
 
       if (!incoming.length) return;
 
-      // Check if incoming candles actually match the requested timeframe (avoid 1M showing as 1H)
       let isNativeTF = true;
       if (reqTF !== '1m' && incoming.length >= 2) {
         const diffMs = Math.abs(incoming[1].time - incoming[0].time);
@@ -1219,7 +1219,6 @@
           baseMT4Candles = Array.from(tfMap.values()).sort((a, b) => a.time - b.time);
         }
       } else {
-        // Backend returned 1M candles regardless of tf -> store them as 1M so 5M/15M/30M/1H resample accurately
         incoming.forEach(c => candlesByTF['1m'].set(c.time, c));
         baseMT4Candles = Array.from(candlesByTF['1m'].values()).sort((a, b) => a.time - b.time);
       }
@@ -1457,16 +1456,61 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
+    // FP Markets MT4 Volume Profile / MarketProfile Renderer
     if (OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
       ctx.save();
-      clusterDeltaObjects.forEach(obj => {
-        const pr = Number(obj.price);
-        if (!isFinite(pr) || pr < minP || pr > maxP) return;
-        const y = toY(pr);
-        const isBid = obj.name.toLowerCase().includes('bid') || obj.color === 255;
-        ctx.fillStyle = isBid ? 'rgba(239, 68, 68, 0.45)' : 'rgba(34, 197, 94, 0.45)';
-        const barW = 24;
-        ctx.fillRect(W - PAD_R - barW - 2, y - 1, barW, 2);
+      const mqlColorToHex = (c) => {
+        const n = Number(c);
+        if (!isFinite(n) || n < 0) return '#00bcd4';
+        const r = n & 0xff, g = (n >> 8) & 0xff, b = (n >> 16) & 0xff;
+        return `rgb(${r},${g},${b})`;
+      };
+
+      const vpObjs = clusterDeltaObjects.filter(obj => {
+        const nm = String(obj.name || '').toLowerCase();
+        return nm.includes('profile') || nm.includes('mp_') || nm.includes('vp') || nm.includes('volume') || nm.includes('poc');
+      });
+
+      const listToDraw = vpObjs.length ? vpObjs : clusterDeltaObjects;
+      const barMsAxis = TF_MS[currentTF] || 60000;
+
+      listToDraw.forEach(obj => {
+        const p1 = Number(obj.price);
+        const p2 = Number(obj.price2 || p1);
+        if (!isFinite(p1) || p1 <= 0) return;
+
+        const prTop = Math.max(p1, p2);
+        const prBot = Math.min(p1, p2);
+        if (prBot > maxP || prTop < minP) return;
+
+        const y1 = toY(prTop);
+        const y2 = toY(prBot);
+        const rectH = Math.max(2, Math.abs(y2 - y1));
+        const col = mqlColorToHex(obj.color);
+
+        const t1Raw = Number(obj.time || 0);
+        const t2Raw = Number(obj.time2 || obj.time || 0);
+        const t1Ms = t1Raw * (t1Raw > 0 && t1Raw < 1e12 ? 1000 : 1);
+        const t2Ms = t2Raw * (t2Raw > 0 && t2Raw < 1e12 ? 1000 : 1);
+
+        if (t1Ms > 0 && t2Ms > t1Ms) {
+          const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
+          const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
+          if (i1 >= 0 && i2 >= 0) {
+            const x1 = toXGlobal(i1);
+            const x2 = toXGlobal(i2);
+            const w = Math.max(3, Math.abs(x2 - x1));
+            ctx.globalAlpha = String(obj.name || '').toLowerCase().includes('poc') ? 0.85 : 0.42;
+            ctx.fillStyle = col;
+            ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2) - (rectH <= 2 ? 1 : 0), w, rectH);
+            return;
+          }
+        }
+
+        // Fallback: right-side bar when time2 is missing
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = col;
+        ctx.fillRect(W - PAD_R - 46, Math.min(y1, y2) - 1, 44, Math.max(2, rectH));
       });
       ctx.restore();
     }
@@ -1690,17 +1734,6 @@
 
     if (curY !== null) drawPill(ctx, curPrice.toFixed(2), W - PAD_R + 2, curY, '#facc15', '#facc15', '#000000', 'left', 6, 16);
 
-    ctx.strokeStyle = '#262626'; ctx.beginPath(); ctx.moveTo(PAD_L, subTop); ctx.lineTo(W - PAD_R, subTop); ctx.stroke();
-    ctx.fillStyle = '#9ca3af'; ctx.font = 'bold 9px Consolas, monospace'; ctx.fillText('VOLUME × DELTA', PAD_L + 4, subTop + 12);
-    if (candles.length > 0) {
-      const maxVol = Math.max(...candles.map(c=>c.vol||0), 0.1), maxAbsDelta = Math.max(...candles.map(c=>Math.abs(c.delta)), 0.05), zeroY = subTop + SUB_H * 0.64;
-      candles.forEach((c, i) => {
-        const xInt = Math.round(toXGlobal(visStart+i)), vh = (c.vol/maxVol)*(SUB_H*0.66), dh = (Math.abs(c.delta)/maxAbsDelta)*(SUB_H*0.30);
-        ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(xInt - halfBody, subTop + SUB_H - vh, bodyW, vh);
-        const dw = Math.max(1, bodyW - 2); ctx.fillStyle = c.delta >= 0 ? '#00e600' : '#ff1a1a';
-        ctx.fillRect(xInt - Math.floor(dw/2), c.delta >= 0 ? zeroY - dh : zeroY, dw, dh);
-      });
-    }
     ctx.strokeStyle = '#333333';
     ctx.beginPath(); ctx.moveTo(W-PAD_R, 0); ctx.lineTo(W-PAD_R, H); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(PAD_L, subTop+SUB_H); ctx.lineTo(W-PAD_R, subTop+SUB_H); ctx.stroke();
