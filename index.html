@@ -482,7 +482,7 @@
   const MT4_OFFSET_MS = 2 * 60 * 60 * 1000;
   const TF_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000 };
   const DEFAULT_VIEW_COUNT = 120;
-  const MIN_VIEW_COUNT = 25;
+  const MIN_VIEW_COUNT = 15;
 
   function maxViewCount() {
     const cap = currentTF === '1m' ? 180 : 240;
@@ -589,7 +589,8 @@
 
   let currentTF = '5m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
   let callWallPrice = 3650.0, putWallPrice = 3600.0;
-  let liveSpot = null, latestRawPrice = null, cmePrice = null, rawCandles = [];
+  let liveSpot = null, latestRawPrice = null, cmePrice = null;
+  let baseMT4Candles = [], rawCandles = [], mt4SymbolName = 'XAUUSD';
   let priceOffset = 0;
   let manualOffset = parseFloat(localStorage.getItem('gold_mt5_offset') || '0') || 0;
   let manualBasisAdj = parseFloat(localStorage.getItem('gold_basis_adj') || '0') || 0;
@@ -664,6 +665,62 @@
 
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
+
+  // ===== AUTO-RESAMPLE M1 MT4 CANDLES INTO 5M / 15M / 30M / 1H =====
+  function aggregateCandles(m1List, tf) {
+    if (!Array.isArray(m1List) || !m1List.length) return [];
+    const barMs = TF_MS[tf] || 60000;
+    if (barMs <= 60000) return m1List.slice();
+
+    const buckets = new Map();
+    for (let i = 0; i < m1List.length; i++) {
+      const c = m1List[i];
+      const bTime = Math.floor(c.time / barMs) * barMs;
+      let b = buckets.get(bTime);
+      if (!b) {
+        b = {
+          time: bTime,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          vol: c.vol || 0,
+          buyVol: c.buyVol || 0
+        };
+        buckets.set(bTime, b);
+      } else {
+        if (c.high > b.high) b.high = c.high;
+        if (c.low < b.low) b.low = c.low;
+        b.close = c.close;
+        b.vol += (c.vol || 0);
+        b.buyVol += (c.buyVol || 0);
+      }
+    }
+    return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
+  }
+
+  function applyTimeframeCandles() {
+    if (!baseMT4Candles.length) return;
+    rawCandles = aggregateCandles(baseMT4Candles, currentTF);
+    if (!rawCandles.length) return;
+
+    const tfLabel = currentTF.toUpperCase();
+    const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
+    dot.className = 'dot ws';
+    txt.textContent = `MT4 ${mt4SymbolName} ${tfLabel} (${rawCandles.length})`;
+
+    latestRawPrice = rawCandles[rawCandles.length - 1].close;
+    liveSpot = latestRawPrice + effOffset();
+    markCandlesDirty();
+    updateOffsetBadge();
+    updateAutoBasisFromOTL();
+    const hi = Math.max(...rawCandles.map(c => c.high + effOffset()));
+    const lo = Math.min(...rawCandles.map(c => c.low + effOffset()));
+    document.getElementById('kpiRange').textContent = `MT4 ${tfLabel} Range: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
+    updateKPIPriceDisplay(liveSpot, false);
+    updateQuantAnalytics();
+    scheduleDraw();
+  }
 
   function getEffectiveBasis() {
     let base = 0;
@@ -844,7 +901,6 @@
   }
 
   function updateOffsetBadge() {
-    const e = effOffset();
     const mStr = manualOffset !== 0 ? ` (Adj ${manualOffset >= 0 ? '+' : ''}${manualOffset.toFixed(1)})` : '';
     document.getElementById('offsetInfo').textContent = `MT4 Direct${mStr}`;
   }
@@ -878,7 +934,14 @@
   function setTF(tf) {
     currentTF = tf;
     document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf));
-    loadKlines();
+    viewOffset = -10;
+    priceZoom = 1.0;
+    pricePan = 0.0;
+    if (baseMT4Candles.length) {
+      applyTimeframeCandles();
+    } else {
+      loadKlines();
+    }
   }
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
   function resetToLive() { viewOffset = -10; viewCount = DEFAULT_VIEW_COUNT; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
@@ -1100,13 +1163,13 @@
     updateTradePlanStrip();
   }
 
-  // ===== MT4 DIRECT CANDLES LOADER (REPLACES BINANCE PAXGUSDT) =====
+  // ===== MT4 DIRECT CANDLES LOADER WITH AUTO-RESAMPLING =====
   async function loadKlines() {
     if (isLoadingKlines) return;
     isLoadingKlines = true;
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     try {
-      const r = await fetchWithTimeout('/api/mt4-candles', { cache: 'no-store' }, 5000);
+      const r = await fetchWithTimeout(`/api/mt4-candles?tf=${encodeURIComponent(currentTF)}`, { cache: 'no-store' }, 5000);
       const d = await r.json();
       if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
         dot.className = 'dot err';
@@ -1114,7 +1177,7 @@
         return;
       }
       const seen = new Set();
-      rawCandles = d.candles.map(c => ({
+      baseMT4Candles = d.candles.map(c => ({
         time: Number(c.time),
         open: parseFloat(c.open),
         high: parseFloat(c.high),
@@ -1126,21 +1189,9 @@
       .filter(c => c.time > 0 && isFinite(c.close) && !seen.has(c.time) && (seen.add(c.time), true))
       .sort((a, b) => a.time - b.time);
 
-      if (!rawCandles.length) return;
-      const tfLabel = String(d.tf || currentTF).toUpperCase();
-      dot.className = 'dot ws';
-      txt.textContent = `MT4 ${d.symbol || 'XAUUSD'} ${tfLabel} (${rawCandles.length})`;
-
-      latestRawPrice = rawCandles[rawCandles.length - 1].close;
-      liveSpot = latestRawPrice + effOffset();
-      markCandlesDirty();
-      updateOffsetBadge();
-      updateAutoBasisFromOTL();
-      const hi = Math.max(...rawCandles.map(c => c.high + effOffset())), lo = Math.min(...rawCandles.map(c => c.low + effOffset()));
-      document.getElementById('kpiRange').textContent = `MT4 ${tfLabel} Range: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
-      updateKPIPriceDisplay(liveSpot, false);
-      updateQuantAnalytics();
-      scheduleDraw();
+      if (!baseMT4Candles.length) return;
+      mt4SymbolName = d.symbol || 'XAUUSD';
+      applyTimeframeCandles();
     } catch (e) {
       dot.className = 'dot err';
       txt.textContent = 'MT4 Feed Error';
@@ -1293,14 +1344,14 @@
     document.getElementById('statSellVol').textContent = pack.totalSell.toFixed(2);
 
     viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxViewCount(), Math.round(viewCount)));
-    const count = viewCount;
+    const count = Math.min(viewCount, Math.max(MIN_VIEW_COUNT, totalLen));
     viewOffset = Math.max(-Math.floor(count * 0.65), Math.min(Math.max(0, totalLen - 5), Math.round(viewOffset)));
     const rightBarIdx = totalLen - 1 - viewOffset, leftBarIdx = rightBarIdx - count + 1;
     const visStart = Math.max(0, leftBarIdx), visEnd = Math.min(totalLen, rightBarIdx + 1);
     const candles = []; for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
 
     const viewInfoEl = document.getElementById('viewInfo');
-    viewInfoEl.textContent = (viewOffset <= 0 ? `LIVE (${count}/${totalLen}) · AUTO FOLLOW` : `PAN -${viewOffset} (${count}/${totalLen})`);
+    viewInfoEl.textContent = (viewOffset <= 0 ? `LIVE ${currentTF.toUpperCase()} (${candles.length}/${totalLen}) · AUTO FOLLOW` : `PAN -${viewOffset} (${candles.length}/${totalLen})`);
     viewInfoEl.style.color = viewOffset <= 0 ? '#a3ff12' : '#fbbf24';
 
     const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H, subTop = PAD_T + mainH + GAP_H;
@@ -1393,7 +1444,7 @@
           groups[gKey].endIdx = idx; groups[gKey].candles.push(c);
         });
         Object.values(groups).forEach(g => {
-          if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 3) return;
+          if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 2) return;
           const xStart = toXGlobal(g.startIdx), xEnd = toXGlobal(g.endIdx), trueSessW = Math.max(24, xEnd - xStart), maxBarW = Math.min(110, trueSessW * 0.42);
           const lo = Math.min(...g.candles.map(c=>c.low)), hi = Math.max(...g.candles.map(c=>c.high));
           const rowsCount = Math.min(60, Math.max(28, vpRowNum)), step = Math.max(0.4, hi-lo) / rowsCount;
@@ -1469,7 +1520,7 @@
       candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
 
-    let bodyW = Math.max(3, Math.min(13, Math.floor(stepX * 0.68)));
+    let bodyW = Math.max(3, Math.min(18, Math.floor(stepX * 0.68)));
     if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
     candles.forEach((c, i) => {
@@ -1677,7 +1728,7 @@
     const ch = plottedCandles.find(p => Math.abs(mouseX - p.cx) <= p.halfW);
     if (ch) {
       const c = ch.candle; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-220, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-120, e.clientY+14)+'px';
-      tt.innerHTML = `<b>${formatBDTime(c.time, false)} BDT</b><br>O: $${c.open.toFixed(2)} · H: $${c.high.toFixed(2)}<br>L: $${c.low.toFixed(2)} · C: $${c.close.toFixed(2)}<br><span style="color:#00e600">Buy: ${c.buyVol.toFixed(2)}</span> · <span style="color:#ff4d4d">Sell: ${c.sellVol.toFixed(2)}</span><br><b style="color:${c.delta>=0?'#00e600':'#ff4d4d'}">Delta: ${c.delta>=0?'+':''}${c.delta.toFixed(2)}</b>`;
+      tt.innerHTML = `<b>${formatBDTime(c.time, false)} BDT (${currentTF.toUpperCase()})</b><br>O: $${c.open.toFixed(2)} · H: $${c.high.toFixed(2)}<br>L: $${c.low.toFixed(2)} · C: $${c.close.toFixed(2)}<br><span style="color:#00e600">Buy: ${c.buyVol.toFixed(2)}</span> · <span style="color:#ff4d4d">Sell: ${c.sellVol.toFixed(2)}</span><br><b style="color:${c.delta>=0?'#00e600':'#ff4d4d'}">Delta: ${c.delta>=0?'+':''}${c.delta.toFixed(2)}</b>`;
       return;
     }
     tt.style.display = 'none';
