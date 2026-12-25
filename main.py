@@ -22,10 +22,6 @@ OTL_COOKIE = os.getenv("OTL_COOKIE", "")
 OTL_EMAIL = os.getenv("OTL_EMAIL", "")
 OTL_PASSWORD = os.getenv("OTL_PASSWORD", "")
 
-# FXTP Stream (dash.fxtpstream.uk)
-FXTP_BASE_URL = "https://dash.fxtpstream.uk/api"
-FXTP_COOKIE = os.getenv("FXTP_COOKIE", "")
-
 # Optional CSV feed for Vanna/Charm/Term Structure/Model Probabilities
 QUANT_CSV_PATH = os.getenv("QUANT_CSV_PATH", "data file.csv")
 REQUIRE_QUANT_PROB_FILTER = os.getenv("REQUIRE_QUANT_PROB_FILTER", "false").lower() == "true"
@@ -171,25 +167,6 @@ def _gap_is_valid(spot_price, cme_price) -> bool:
     if spot_price is None or cme_price is None:
         return False
     return abs(cme_price - spot_price) <= MAX_CME_GAP_ABS
-
-def _fxtp_headers():
-    return {
-        "Cookie": FXTP_COOKIE or "fxtp_lang=en",
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        ),
-        "Accept": "*/*",
-        "Accept-Language": "en-US,en;q=0.9,bn;q=0.8",
-        "Cache-Control": "no-cache",
-        "Pragma": "no-cache",
-        "Referer": "https://dash.fxtpstream.uk/workspace",
-        "Origin": "https://dash.fxtpstream.uk",
-        "Sec-Fetch-Dest": "empty",
-        "Sec-Fetch-Mode": "cors",
-        "Sec-Fetch-Site": "same-origin",
-        "X-Gexdash-Direct": "1",
-    }
 
 # ================= CLUSTERDELTA MT4 BRIDGE ENDPOINTS =================
 @app.post("/api/clusterdelta-push")
@@ -392,55 +369,6 @@ def send_telegram_message(text: str):
             return {"ok": False, "error": f"Telegram HTTP {r.status_code}"}
     except Exception as e:
         print("Telegram send error:", e)
-        return {"ok": False, "error": str(e)}
-
-# ================= FXTP STREAM ENDPOINTS (XAUUSD CFD & GLD TICK) =================
-@app.get("/api/fxtp-bars")
-def get_fxtp_bars(tf: int = Query(5), bars: int = Query(200)):
-    from_ts = int(time.time()) - (bars * tf * 60)
-    url = f"{FXTP_BASE_URL}/xbars?src=cfd&root=GC&tf={tf}&from={from_ts}"
-    try:
-        r = requests.get(url, headers=_fxtp_headers(), timeout=10)
-        if r.status_code != 200:
-            return {"ok": False, "status": r.status_code, "error": r.text[:250]}
-        data = r.json()
-        t_list = data.get("t", [])
-        o_list = data.get("o", [])
-        h_list = data.get("h", [])
-        l_list = data.get("l", [])
-        c_list = data.get("c", [])
-        v_list = data.get("v", [])
-        candles = []
-        for i in range(len(t_list)):
-            candles.append({
-                "time": int(t_list[i]) * 1000,
-                "open": float(o_list[i]),
-                "high": float(h_list[i]),
-                "low": float(l_list[i]),
-                "close": float(c_list[i]),
-                "vol": float(v_list[i]) if i < len(v_list) else 0.0,
-            })
-        return {
-            "ok": True,
-            "sym": data.get("sym", "XAUUSD"),
-            "tf": data.get("tf", tf),
-            "last": data.get("last"),
-            "candles": candles,
-        }
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
-
-@app.get("/api/fxtp-tick")
-def get_fxtp_tick(ticker: str = Query("GLD"), day: str = Query("")):
-    if not day:
-        day = time.strftime("%Y%m%d", time.gmtime())
-    url = f"{FXTP_BASE_URL}/tick?ticker={ticker}&day={day}"
-    try:
-        r = requests.get(url, headers=_fxtp_headers(), timeout=10)
-        if r.status_code != 200:
-            return {"ok": False, "status": r.status_code, "error": r.text[:250]}
-        return {"ok": True, "data": r.json()}
-    except Exception as e:
         return {"ok": False, "error": str(e)}
 
 # ================= MARKET DATA ENDPOINTS (CACHED) =================
@@ -1840,7 +1768,6 @@ def health():
             "ok": True,
             "price": auto_state.get("last_price"),
             "gate_status": auto_state.get("gate_status"),
-            "fxtp_cookie_set": bool(FXTP_COOKIE or True),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
             "last_check": auto_state.get("last_check"),
         }
@@ -1861,7 +1788,6 @@ def get_auto_gate():
             "entry_mode": auto_state.get("entry_mode"),
             "tg_configured": bool(BOT_TOKEN and CHANNEL_ID),
             "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE),
-            "fxtp_configured": bool(FXTP_COOKIE or True),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
             "config": {
                 "flow_window_min": FLOW_WINDOW_MINUTES,
