@@ -1,1865 +1,2106 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GOLD TERMINAL // Institutional Quant</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Inter, system-ui, sans-serif; }
-  html, body { background: #05080f; color: #e2e8f0; min-height: 100vh; overflow-x: hidden; }
-  .mono { font-family: 'JetBrains Mono', 'Consolas', 'Courier New', monospace; font-variant-numeric: tabular-nums; }
+import os
+import re
+import csv
+import json
+import html
+import math
+import time
+import threading
+import requests
+from datetime import datetime, timezone, timedelta
+from fastapi import FastAPI, Request, HTTPException, Query
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
-  header {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    padding: 8px 16px; background: #080d18; border-bottom: 1px solid #162032;
-  }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .logo {
-    width: 30px; height: 30px; border-radius: 7px;
-    background: linear-gradient(135deg, #f59e0b, #d97706); color: #05080f;
-    display: grid; place-items: center; font-weight: 900; font-size: 15px;
-    box-shadow: 0 0 12px rgba(245,158,11,0.28);
-  }
-  .title { font-size: 13px; font-weight: 800; letter-spacing: 0.6px; color: #f8fafc; }
-  .sub { font-size: 10px; color: #8492a6; display: flex; align-items: center; gap: 7px; margin-top: 2px; flex-wrap: wrap; }
-  .dot { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; display: inline-block; }
-  .dot.err { background: #ef4444; }
-  .dot.ws { background: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
+app = FastAPI(title="Gold Institutional Flow Terminal")
 
-  .hdr-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-  .offset-wrap {
-    display: inline-flex; align-items: center; gap: 4px; background: #0d1526;
-    border: 1px solid #334155; border-radius: 6px; padding: 3px 7px; font-size: 10px; color: #fbbf24; font-weight: 700;
-  }
-  .offset-wrap input {
-    width: 46px; background: #05080f; border: 1px solid #1e293b; color: #fef08a;
-    border-radius: 4px; padding: 2px 4px; font-size: 10.5px; font-weight: 700; text-align: center; outline: none;
-  }
-  .btn {
-    border: 1px solid #1e293b; background: #0d1526; color: #94a3b8; padding: 5px 8px;
-    border-radius: 6px; font-size: 10.5px; font-weight: 700; cursor: pointer; transition: 0.15s;
-  }
-  .btn:hover { border-color: #334155; color: #e2e8f0; }
-  .btn.active { border-color: #0ea5e9; color: #38bdf8; background: rgba(14,165,233,0.12); }
-  .btn.active-amber { border-color: #f59e0b; color: #fbbf24; background: rgba(245,158,11,0.12); }
-  .btn.active-purple { border-color: #a855f7; color: #c084fc; background: rgba(168,85,247,0.12); }
-  .btn.active-green { border-color: #22c55e; color: #4ade80; background: rgba(34,197,94,0.12); }
-  .btn.active-cyan { border-color: #22d3ee; color: #67e8f9; background: rgba(34,211,238,0.12); }
-  .btn-green { background: #0f3d23; color: #4ade80; border-color: #16a34a; }
-  .btn-green:hover { background: #14532d; }
+# ================= ENVIRONMENT VARIABLES (SAME NAMES) =================
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
+OTL_COOKIE = os.getenv("OTL_COOKIE", "")
+OTL_EMAIL = os.getenv("OTL_EMAIL", "")
+OTL_PASSWORD = os.getenv("OTL_PASSWORD", "")
 
-  .container { padding: 10px 14px 18px; max-width: 1920px; margin: 0 auto; }
+# Optional CSV feed for Vanna/Charm/Term Structure/Model Probabilities
+QUANT_CSV_PATH = os.getenv("QUANT_CSV_PATH", "data file.csv")
+REQUIRE_QUANT_PROB_FILTER = os.getenv("REQUIRE_QUANT_PROB_FILTER", "false").lower() == "true"
+MIN_QUANT_PROB_PCT = float(os.getenv("MIN_QUANT_PROB_PCT", "38.0"))
 
-  .contract-bar {
-    display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;
-    background: #080d18; border: 1px solid #162032; border-radius: 7px; padding: 5px 8px;
-  }
-  .contract-label { font-size: 9.5px; font-weight: 800; color: #64748b; margin-right: 4px; letter-spacing: 0.5px; }
-  .ctab {
-    border: 1px solid #1e293b; background: #0b1220; color: #94a3b8; padding: 3px 9px;
-    border-radius: 5px; font-size: 10px; font-weight: 700; cursor: pointer; transition: 0.15s;
-  }
-  .ctab:hover { color: #e2e8f0; border-color: #334155; }
-  .ctab.active { border-color: #38bdf8; color: #38bdf8; background: rgba(56,189,248,0.14); }
-  .ctab-meta { margin-left: auto; font-size: 9.5px; color: #94a3b8; }
+OTL_MIN_PREMIUM = os.getenv("OTL_MIN_PREMIUM", "90000")
+WHALE_ENABLED = os.getenv("WHALE_ALERT_ENABLED", "true").lower() == "true"
+WHALE_MIN_PREMIUM = float(os.getenv("WHALE_MIN_PREMIUM", "200000"))
 
-  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
-  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } }
-  .kpi {
-    background: #090f1c; border: 1px solid #162032; border-radius: 8px; padding: 8px 12px;
-    display: flex; flex-direction: column; justify-content: center;
-  }
-  .kpi-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.6px; color: #64748b; font-weight: 700; }
-  .kpi-val { font-size: 19px; font-weight: 800; margin-top: 2px; line-height: 1.15; }
-  .kpi-sub { font-size: 10px; color: #64748b; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .gold { color: #fbbf24; } .blue { color: #38bdf8; } .green { color: #22c55e; } .red { color: #ef4444; }
+AUTO_ENABLED = os.getenv("AUTO_SIGNAL_ENABLED", "true").lower() == "true"
+CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))            # seconds
+COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))              # 15 min after TP2/BE
+SL_COOLDOWN_SECONDS = int(os.getenv("AUTO_SL_COOLDOWN", "1800"))       # 30 min after SL
+ZONE_COOLDOWN_SECONDS = int(os.getenv("AUTO_ZONE_COOLDOWN", "3600"))   # 60 min per zone/bucket
 
-  .sent-bar { height: 4px; border-radius: 4px; background: #1e293b; overflow: hidden; display: flex; margin-top: 5px; }
-  .sent-bull { background: #22c55e; transition: width 0.4s; }
-  .sent-bear { background: #ef4444; transition: width 0.4s; }
+# Entry & Risk Config
+AUTO_ENTRY_MODE = os.getenv("AUTO_ENTRY_MODE", "PULLBACK").upper()     # "PULLBACK" or "MARKET"
+ENTRY_ZONE_WIDTH = float(os.getenv("ENTRY_ZONE_WIDTH", "3.00"))        # $3.00 wide zone
+PULLBACK_OFFSET = float(os.getenv("PULLBACK_OFFSET", "1.00"))          # min pullback from live price
+MAX_PENDING_DISTANCE = float(os.getenv("MAX_PENDING_DISTANCE", "6.00"))
+PENDING_EXPIRY_SECONDS = int(os.getenv("PENDING_EXPIRY_SECONDS", "2700"))  # 45 min
 
-  .gate-bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    padding: 7px 12px; border-radius: 7px; margin-bottom: 8px;
-    border: 1px solid #334155; background: #0b1220; font-size: 11px;
-  }
-  .gate-bar.bull { border-color: #16a34a; background: rgba(22,163,74,0.12); color: #4ade80; }
-  .gate-bar.bear { border-color: #dc2626; background: rgba(220,38,38,0.12); color: #f87171; }
-  .gate-bar.conflict { border-color: #f59e0b; background: rgba(245,158,11,0.11); color: #fde68a; }
-  .gate-badge { font-weight: 900; letter-spacing: 0.4px; }
-  .gate-detail { font-size: 10px; color: #cbd5e1; }
+ZONE_TOLERANCE = float(os.getenv("ZONE_TOLERANCE", "5.00"))            # tuned: ±$5.00 around live zone
+SL_POINTS = float(os.getenv("SL_POINTS", "7.00"))                      # -$7.00 from midpoint
+TP1_POINTS = float(os.getenv("TP1_POINTS", "10.00"))                   # +$10.00 from midpoint
+TP2_POINTS = float(os.getenv("TP2_POINTS", "20.00"))                   # +$20.00 from midpoint
+BE_TRIGGER = float(os.getenv("BE_TRIGGER", "5.00"))                    # +$5.00 moves SL to BE
+BE_LOCK_OFFSET = float(os.getenv("BE_LOCK_OFFSET", "0.30"))            # +$0.30 spread cushion at BE
 
-  .plan-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-  @media (max-width: 900px) { .plan-row { grid-template-columns: 1fr; } }
-  .plan-card {
-    padding: 8px 12px; border-radius: 7px; font-size: 10.5px; line-height: 1.5;
-    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  }
-  .plan-buy { background: rgba(22,163,74,0.10); border: 1px solid #16a34a; color: #bbf7d0; }
-  .plan-sell { background: rgba(220,38,38,0.10); border: 1px solid #dc2626; color: #fecaca; }
-  .plan-tag { font-weight: 900; font-size: 11px; letter-spacing: 0.5px; }
+# Institutional Flow & Confluence Filter Config
+FLOW_WINDOW_MINUTES = int(os.getenv("FLOW_WINDOW_MINUTES", "60"))      # recent OTL window
+FLOW_RATIO_MIN = float(os.getenv("FLOW_RATIO_MIN", "1.45"))            # tuned: filters weak 1.1-1.2:1 without deadlock
+MIN_FLOW_TRADES = int(os.getenv("MIN_FLOW_TRADES", "2"))               # tuned: min recent trades
+MIN_SIDE_PREMIUM = float(os.getenv("MIN_SIDE_PREMIUM", "150000"))      # min dominant side $
+NTM_RANGE = float(os.getenv("NTM_RANGE", "60.0"))                      # ±$60 around reference strike
+NTM_CONFIRM_RATIO = float(os.getenv("NTM_CONFIRM_RATIO", "1.20"))      # prevent opposing NTM flow
 
-  .plan-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; margin: -4px 0 8px; }
+ZONE_LOOKBACK_HOURS = int(os.getenv("ZONE_LOOKBACK_HOURS", "4"))       # splash cluster window
+ZONE_BIN_SIZE = float(os.getenv("ZONE_BIN_SIZE", "2.5"))               # matches chart Zone: $2.5
+SPLASH_ZONE_MIN_NET = float(os.getenv("SPLASH_ZONE_MIN_NET", "120000"))
+OPP_ZONE_BLOCK_DIST = float(os.getenv("OPP_ZONE_BLOCK_DIST", "4.50"))  # block BUY below SELL ZONE
 
-  .quant-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-  @media (max-width: 1200px) { .quant-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 720px) { .quant-row { grid-template-columns: 1fr; } }
-  .qcard { background: #090f1c; border: 1px solid #162032; border-radius: 8px; padding: 8px 11px; }
-  .qcard-head {
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 9.5px; font-weight: 800; letter-spacing: 0.5px; color: #94a3b8;
-    margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px solid #131c2e;
-  }
-  .qpill { padding: 1.5px 6px; border-radius: 4px; font-size: 9px; font-weight: 800; background: #1e293b; color: #cbd5e1; }
-  .qpill.bull { background: rgba(34,197,94,0.18); color: #4ade80; border: 1px solid #16a34a; }
-  .qpill.bear { background: rgba(239,68,68,0.18); color: #f87171; border: 1px solid #dc2626; }
-  .qpill.warn { background: rgba(245,158,11,0.18); color: #fbbf24; border: 1px solid #d97706; }
-  .qline { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 10.5px; padding: 2px 0; color: #cbd5e1; }
-  .qline span:first-child { color: #64748b; }
+REQUIRE_TREND_FILTER = os.getenv("REQUIRE_TREND_FILTER", "true").lower() == "true"
+MOM_BLOCK_15M = float(os.getenv("MOM_BLOCK_15M", "2.50"))              # block opposing 15m impulse
+MOM_BLOCK_30M = float(os.getenv("MOM_BLOCK_30M", "4.00"))              # block opposing 30m impulse
 
-  .main-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
-  .panel { background: #090f1c; border: 1px solid #162032; border-radius: 10px; padding: 10px 12px; }
-  .chart-toolbar {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-    padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #131c2e;
-  }
-  .tf-group { display: flex; gap: 3px; background: #05080f; padding: 2px; border-radius: 6px; border: 1px solid #162032; }
-  .tf-btn {
-    border: 1px solid transparent; background: transparent; color: #64748b; font-size: 10.5px; font-weight: 700;
-    padding: 4px 8px; border-radius: 4px; cursor: pointer; outline: none; transition: 0.12s;
-  }
-  .tf-btn:hover { color: #e2e8f0; background: #0f172a; }
-  .tf-btn.active { background: #1e293b; color: #38bdf8; border-color: rgba(56,189,248,0.45); }
+# Price Feed & Anti-Spike Guards
+MAX_CME_GAP_ABS = float(os.getenv("MAX_CME_GAP_ABS", "120.0"))
+MAX_CME_STALE_SEC = int(os.getenv("MAX_CME_STALE_SEC", "2400"))        # 40 min GC=F delay tolerance
+MAX_FALLBACK_DIFF = float(os.getenv("MAX_FALLBACK_DIFF", "3.0"))       # PAXG vs XAU guard
+MAX_SINGLE_TICK_JUMP = float(os.getenv("MAX_SINGLE_TICK_JUMP", "12.0"))
+CONFIRM_TICKS = int(os.getenv("CONFIRM_TICKS", "2"))                   # 2 consecutive ticks (~6s)
 
-  .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .controls select, .controls input {
-    background: #05080f; color: #cbd5e1; border: 1px solid #1e293b; border-radius: 5px;
-    padding: 4px 7px; font-size: 10.5px; font-weight: 600; outline: none;
-  }
-  .controls select:focus, .controls input:focus { border-color: #38bdf8; }
+STATE_FILE = "auto_state.json"
+MT4_HISTORY_FILE = "mt4_candles_history.json"
+MAX_CANDLES_PER_TF = 10000
+BD_TZ = timezone(timedelta(hours=6))
 
-  .legend {
-    display: flex; align-items: center; gap: 12px; font-size: 10px; color: #94a3b8;
-    margin-bottom: 7px; flex-wrap: wrap; font-weight: 700;
-  }
-  .leg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
-  .leg-dot-hedge-buy { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; background: #2563eb; border: 2px solid #22c55e; }
-  .leg-dot-hedge-sell { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; background: #2563eb; border: 2px solid #ef4444; }
-  #viewInfo { cursor: pointer; }
-  #viewInfo:hover { text-decoration: underline; }
+TF_MS = {
+    "1m": 60_000,
+    "5m": 300_000,
+    "15m": 900_000,
+    "30m": 1_800_000,
+    "1h": 3_600_000,
+}
 
-  .chart-box {
-    position: relative; width: 100%; height: 760px; background: #000000;
-    border: 1px solid #2b2b2b; border-radius: 6px; overflow: hidden; user-select: none;
-  }
-  canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
-  canvas.dragging { cursor: grabbing; }
-  canvas.ns-resize { cursor: ns-resize; }
+# ================= CLUSTERDELTA LIVE BRIDGE STATE =================
+LATEST_CLUSTERDELTA = {
+    "ok": False,
+    "symbol": "XAUUSD",
+    "tf": 1,
+    "bid": 0.0,
+    "ask": 0.0,
+    "time": 0,
+    "volbox0": 0.0,
+    "volbox1": 0.0,
+    "objects": [],
+    "updated_at": 0,
+}
 
-  .bottom-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 12px; }
-  @media (max-width: 1080px) { .bottom-grid { grid-template-columns: 1fr; } }
+# ================= MT4 LIVE CANDLES BRIDGE STATE (PER-TF HISTORY) =================
+mt4_candles_lock = threading.Lock()
+MT4_CANDLES_BY_TF = {tf: {} for tf in TF_MS}  # { "1m": {time_ms: candle_dict}, ... }
+MT4_META = {
+    "ok": False,
+    "symbol": "XAUUSD",
+    "updated_at": 0,
+    "last_push_tf": "1m",
+}
+_last_mt4_disk_save = 0.0
 
-  .side-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid #131c2e; }
-  .side-head h3 { font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; color: #cbd5e1; }
-  #ladderList { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
-  .ladder-row {
-    display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
-    padding: 6px 9px; border-radius: 5px; font-size: 10.5px;
-    background: #060a14; border: 1px solid #131c2e; border-left: 3px solid #334155;
-  }
-  .ladder-row .dist { font-size: 9.5px; min-width: 48px; text-align: right; color: #64748b; }
-  .ladder-row.spot { border-color: #f59e0b; border-left-width: 4px; background: rgba(245,158,11,0.14); color: #fde68a; font-weight: 800; }
-  .ladder-row.flip { border-color: #f43f5e; border-left-width: 4px; background: rgba(244,63,94,0.10); font-weight: 700; }
-  .ladder-row.poc { border-color: #38bdf8; border-left-width: 4px; background: rgba(56,189,248,0.08); font-weight: 700; }
-  .ladder-row.wall-ask { border-left-color: #facc15; }
-  .ladder-row.wall-bid { border-left-color: #ff8c00; }
-  .ladder-row.va { border-left-color: #a855f7; }
-  .ladder-row.vanna { border-left-color: #22d3ee; background: rgba(34,211,238,0.07); }
-  .ladder-row.charm { border-left-color: #fb923c; background: rgba(251,146,60,0.07); }
-
-  .of-title { font-size: 10px; font-weight: 800; color: #38bdf8; margin-bottom: 6px; letter-spacing: 0.5px; }
-  .of-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 8px; }
-  @media (max-width: 680px) { .of-grid { grid-template-columns: 1fr 1fr; } }
-  .of-mini { background: #060a14; border: 1px solid #131c2e; border-radius: 5px; padding: 5px 7px; }
-  .of-mini-lbl { font-size: 9px; color: #64748b; text-transform: uppercase; }
-  .of-mini-val { font-size: 11px; font-weight: 700; margin-top: 2px; }
-
-  .tape { max-height: 150px; overflow-y: auto; font-size: 10px; }
-  .tape-row {
-    display: flex; justify-content: space-between; padding: 3.5px 6px;
-    border-radius: 4px; margin-bottom: 2px; background: #060a14; border-left: 2px solid transparent;
-  }
-  .tape-row.buy { color: #4ade80; border-left-color: #22c55e; }
-  .tape-row.sell { color: #f87171; border-left-color: #ef4444; }
-
-  .tooltip {
-    position: fixed; pointer-events: none; background: rgba(0, 0, 0, 0.94);
-    border: 1px solid #facc15; padding: 8px 10px; border-radius: 4px;
-    font-size: 10.5px; color: #f8fafc; display: none; z-index: 999; line-height: 1.5;
-    box-shadow: 0 10px 28px rgba(0,0,0,0.88);
-  }
-
-  .drawer {
-    position: fixed; top: 56px; right: 14px; width: 315px;
-    background: #0a101d; border: 1px solid #1e293b; border-radius: 10px;
-    padding: 14px; display: none; z-index: 900; box-shadow: 0 14px 36px rgba(0,0,0,0.78);
-  }
-  .drawer h4 { font-size: 11.5px; color: #fbbf24; display: flex; justify-content: space-between; margin-bottom: 8px; }
-  .drawer label { display: block; font-size: 10px; color: #94a3b8; margin-top: 7px; margin-bottom: 2px; }
-  .drawer input { width: 100%; background: #05080f; border: 1px solid #1e293b; color: #fff; padding: 6px 8px; border-radius: 5px; font-size: 12px; }
-  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
-  .btn-buy, .btn-sell { flex: 1; padding: 8px; border: none; border-radius: 6px; font-weight: 800; color: #fff; cursor: pointer; }
-  .btn-buy { background: #16a34a; } .btn-sell { background: #dc2626; }
-  .btn-snap {
-    width: 100%; margin-top: 8px; padding: 8px; border: 1px solid #0ea5e9;
-    border-radius: 6px; font-weight: 800; color: #38bdf8; background: rgba(14,165,233,0.14);
-    cursor: pointer; font-size: 11px;
-  }
-  .btn-snap:hover { background: rgba(14,165,233,0.24); }
-  #sigStatus { font-size: 11px; margin-top: 7px; color: #cbd5e1; }
-</style>
-</head>
-<body>
-  <header>
-    <div class="brand">
-      <div class="logo">↗</div>
-      <div>
-        <div class="title">GOLD TERMINAL // INSTITUTIONAL QUANT</div>
-        <div class="sub mono">
-          <span><span class="dot ws" id="candleDot"></span> <span id="candleText">Connecting MT4...</span></span>
-          <span>•</span>
-          <span><span class="dot" id="syncDot"></span> <span id="syncText">Connecting OTL...</span></span>
-          <span>•</span>
-          <span><span class="dot" id="cdDot"></span> <span id="cdText">MT4 CD...</span></span>
-          <span>•</span>
-          <span id="offsetInfo" style="color:#fbbf24">MT4 Direct</span>
-          <span>•</span>
-          <span id="clock">BD --:--:-- | MT4 --:--:--</span>
-        </div>
-      </div>
-    </div>
-    <div class="hdr-actions">
-      <span class="offset-wrap mono" title="Manual price adjustment (0 for raw MT4)">
-        MT4 Adj <input type="number" id="manualOffsetInput" step="0.5" value="0" oninput="onManualOffsetChange()" />
-      </span>
-      <span class="offset-wrap mono" title="Fine-tune Futures-to-Spot (GC - XAUUSD) basis offset">
-        Basis Adj <input type="number" id="manualBasisInput" step="0.5" value="0" oninput="onManualBasisChange()" />
-      </span>
-      <button class="btn active-amber" id="hudToggleBtn" onclick="toggleOpt('hud')">HUD: ON</button>
-      <button class="btn active-green" id="pulseToggleBtn" onclick="togglePulse()">Pulse: ON</button>
-      <button class="btn active-green" id="otlZoneToggleBtn" onclick="toggleOpt('otlZone')">Zones: ON</button>
-      <button class="btn active-cyan" id="profileToggleBtn" onclick="toggleOpt('profile')">VP: ON</button>
-      <button class="btn active-cyan" id="cdToggleBtn" onclick="toggleOpt('clusterdelta')">MT4 CD: ON</button>
-      <button class="btn active-cyan" id="vwapToggleBtn" onclick="toggleOpt('vwap')">VWAP: ON</button>
-      <button class="btn active-purple" id="emaToggleBtn" onclick="toggleOpt('ema')">EMA 9/21: OFF</button>
-      <button class="btn active-cyan" id="sma200ToggleBtn" onclick="toggleOpt('sma200')">SMA 200: ON</button>
-      <button class="btn active" id="levelsToggleBtn" onclick="toggleOpt('levels')">Levels: ON</button>
-      <button class="btn active-amber" id="liqToggleBtn" onclick="toggleOpt('liq')">Liquidity: ON</button>
-      <button class="btn active-green" id="otlToggleBtn" onclick="toggleOpt('otl')">Splash: ON</button>
-      <button class="btn" onclick="exportCSV()" title="Download loaded OTL flow trades as CSV">CSV ↓</button>
-      <button class="btn" onclick="resetToLive()" title="Jump to latest live candle & auto scale">⌖ Live</button>
-      <button class="btn" onclick="loadOTL(); loadClusterDelta(); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(true); loadCME(); updateSpotOffset(); loadQuantExtra();">↻</button>
-      <button class="btn btn-green" onclick="toggleBot()">@GoldFXZbot</button>
-    </div>
-  </header>
-
-  <div class="container">
-    <div class="contract-bar mono" id="contractBar">
-      <span class="contract-label">CONTRACTS:</span>
-      <span style="font-size:10px;color:#64748b">Loading active contracts...</span>
-    </div>
-
-    <div class="kpis">
-      <div class="kpi">
-        <div class="kpi-label">Spot Gold (MT4 Live)</div>
-        <div class="kpi-val gold mono" id="kpiSpot">$---.--</div>
-        <div class="kpi-sub mono" id="kpiRange">Range: loading...</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-label">CME Futures (GC=F)</div>
-        <div class="kpi-val blue mono" id="kpiCme">$---.--</div>
-        <div class="kpi-sub mono" id="kpiCmeSub">Gap: loading...</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-label">OTL Options Flow</div>
-        <div class="kpi-val mono" id="kpiFlow">$0</div>
-        <div class="sent-bar">
-          <div class="sent-bull" id="barBull" style="width:50%"></div>
-          <div class="sent-bear" id="barBear" style="width:50%"></div>
-        </div>
-        <div class="kpi-sub mono" id="kpiFlowSub">Buy $0 · Sell $0 · Hedge $0</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-label">Live Bar Delta / CVD</div>
-        <div class="kpi-val mono green" id="kpiDelta">+0.00</div>
-        <div class="kpi-sub mono" id="kpiCvdSub">CVD: 0.00 · Vol: 0.00</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-label">Gamma Flip (Spot Eq.)</div>
-        <div class="kpi-val gold mono" id="kpiFlipVal">$3,613.50</div>
-        <div class="kpi-sub mono" id="kpiFlipDist">IV: -- · D-VWAP: --</div>
-      </div>
-    </div>
-
-    <div class="gate-bar conflict mono" id="gateBar">
-      <span class="gate-badge" id="gateTitle">GATE: WAITING FOR DATA...</span>
-      <span class="gate-detail" id="gateDetail">Syncing D-VWAP, NTM (±$45) flow, GEX &amp; 15m/30m momentum...</span>
-    </div>
-
-    <div class="plan-row mono">
-      <div class="plan-card plan-buy" id="planBuyCard">
-        <span class="plan-tag">▲ BUY ZONE (LOCKED)</span>
-        <span id="planBuyText">Calculating setup...</span>
-      </div>
-      <div class="plan-card plan-sell" id="planSellCard">
-        <span class="plan-tag">▼ SELL ZONE (LOCKED)</span>
-        <span id="planSellText">Calculating setup...</span>
-      </div>
-    </div>
-    <div class="plan-actions mono">
-      <span id="activeTradeBadge" style="margin-right:auto;font-size:10.5px;color:#fbbf24;"></span>
-      <button class="btn active-green" id="autoTgBtn" onclick="toggleAutoTG()">Auto-TG: ON</button>
-      <button class="btn" onclick="lockTradePlan(true)">↻ Re-Lock Entry</button>
-      <button class="btn btn-buy" style="padding:4px 10px;font-size:10px;flex:none;" onclick="sendLockedPlanToTG('BUY', false)">Send BUY to TG</button>
-      <button class="btn btn-sell" style="padding:4px 10px;font-size:10px;flex:none;" onclick="sendLockedPlanToTG('SELL', false)">Send SELL to TG</button>
-    </div>
-
-    <div class="quant-row mono">
-      <div class="qcard">
-        <div class="qcard-head">
-          <span>GEX REGIME &amp; DEALER DELTA</span>
-          <span class="qpill" id="gexPill">--</span>
-        </div>
-        <div class="qline"><span>Total / 0DTE GEX</span><b id="qGexVals">-- / --</b></div>
-        <div class="qline"><span>Dealer Δ (All / 0DTE)</span><b id="qDeltaVals">-- / --</b></div>
-        <div class="qline"><span>Call / Put Wall (<span id="qWallContract">OG3Z6</span>)</span><b id="qWalls">-- / --</b></div>
-      </div>
-
-      <div class="qcard">
-        <div class="qcard-head">
-          <span>NTM (±$45) FLOW &amp; MOMENTUM</span>
-          <span class="qpill" id="ntmPill">--</span>
-        </div>
-        <div class="qline"><span>NTM Bull vs Bear</span><b id="qNtmSplit">$0 vs $0</b></div>
-        <div class="sent-bar" style="margin:3px 0 5px">
-          <div class="sent-bull" id="ntmBarBull" style="width:50%"></div>
-          <div class="sent-bear" id="ntmBarBear" style="width:50%"></div>
-        </div>
-        <div class="qline"><span>Mom (15m / 30m / 60m)</span><b id="qMomentum">-- / -- / --</b></div>
-        <div class="qline"><span>Option CVD (5m)</span><b id="qOptCvd">$0</b></div>
-      </div>
-
-      <div class="qcard">
-        <div class="qcard-head">
-          <span>TOP STRIKES &amp; EXP. MOVE</span>
-          <span class="qpill" id="pcPill">P/C --</span>
-        </div>
-        <div class="qline"><span>LC / SC Top</span><b id="qTopCalls" style="color:#4ade80">--</b></div>
-        <div class="qline"><span>LP / SP Top</span><b id="qTopPuts" style="color:#f87171">--</b></div>
-        <div class="qline"><span>1D EM / Max Pain</span><b id="qEmPain" style="color:#fbbf24">--</b></div>
-      </div>
-
-      <div class="qcard">
-        <div class="qcard-head">
-          <span>VOLATILITY &amp; D-VWAP</span>
-          <span class="qpill" id="vwapPill">D-VWAP --</span>
-        </div>
-        <div class="qline"><span>Avg IV / 1D Exp Move</span><b id="qAvgIv" style="color:#c084fc">--</b></div>
-        <div class="qline"><span>Realized Vol (15m/1h/1d)</span><b id="qRVol">-- / -- / --</b></div>
-        <div class="qline"><span>D-VWAP / Spot Dist</span><b id="qVwapDist">--</b></div>
-      </div>
-    </div>
-
-    <div class="main-grid">
-      <div class="panel">
-        <div class="chart-toolbar">
-          <div class="tf-group mono" id="tfButtons">
-            <button class="tf-btn" data-tf="1m" onclick="setTF('1m')">1M</button>
-            <button class="tf-btn active" data-tf="5m" onclick="setTF('5m')">5M</button>
-            <button class="tf-btn" data-tf="15m" onclick="setTF('15m')">15M</button>
-            <button class="tf-btn" data-tf="30m" onclick="setTF('30m')">30M</button>
-            <button class="tf-btn" data-tf="1h" onclick="setTF('1h')">1H</button>
-          </div>
-          <div class="controls mono">
-            <select id="zoneBinSize" onchange="scheduleDraw()" title="OTL Buy/Sell Zone row size">
-              <option value="1.5">Zone: $1.5</option>
-              <option value="2.5" selected>Zone: $2.5</option>
-              <option value="5">Zone: $5.0</option>
-            </select>
-            <select id="vpScope" onchange="vpCacheKey=''; scheduleDraw();" title="Volume Profile candle range">
-              <option value="sessions" selected>VP: Sessions (Asia/LDN/NY)</option>
-              <option value="visible">VP: Visible</option>
-              <option value="day">VP: BD-Day</option>
-            </select>
-            <select id="vpType" onchange="vpCacheKey=''; scheduleDraw();" title="Profile mode">
-              <option value="volume" selected>Volume Profile</option>
-              <option value="delta">Delta Profile</option>
-              <option value="askbid">Ask/Bid Profile</option>
-            </select>
-            <select id="vpPlace" onchange="scheduleDraw()" title="Profile position">
-              <option value="center" selected>Place: Chart</option>
-              <option value="left">Place: Left</option>
-              <option value="right">Place: Right</option>
-            </select>
-            <select id="vpRows" onchange="vpCacheKey=''; scheduleDraw();" title="Profile row resolution">
-              <option value="40">Rows: 40</option>
-              <option value="70" selected>Rows: 70</option>
-              <option value="110">Rows: 110</option>
-            </select>
-            <select id="flowFilter" onchange="scheduleDraw()">
-              <option value="ALL">ALL SPLASH</option>
-              <option value="BUY">BUY (LC)</option>
-              <option value="SELL">SELL (LP)</option>
-              <option value="HEDGE">HEDGE (SP/SC)</option>
-            </select>
-            <input type="number" id="minPrem" value="25000" step="25000" style="width:86px" onchange="scheduleDraw()" title="Min OTL Premium $" />
-          </div>
-        </div>
-        <div class="legend mono">
-          <span><span class="leg-dot" style="background:#38bdf8"></span><span style="color:#38bdf8">ASIA (06-14)</span></span>
-          <span><span class="leg-dot" style="background:#facc15"></span><span style="color:#facc15">LDN (14-19)</span></span>
-          <span><span class="leg-dot" style="background:#4ade80"></span><span style="color:#4ade80">NY (19-06)</span></span>
-          <span><span class="leg-dot" style="background:#00e5ff"></span><span style="color:#22d3ee">VA (70%)</span></span>
-          <span><span class="leg-dot" style="background:#ff1e1e"></span><span style="color:#ff4d4d">POC</span></span>
-          <span><span class="leg-dot-hedge-buy"></span><span style="color:#60a5fa">BUY HEDGE (SP)</span></span>
-          <span><span class="leg-dot-hedge-sell"></span><span style="color:#60a5fa">SELL HEDGE (SC)</span></span>
-          <span><span class="leg-dot" style="background:#00ff66"></span><span style="color:#00ff66">▲ BUY (LC)</span></span>
-          <span><span class="leg-dot" style="background:#ff2a2a"></span><span style="color:#ff5252">▼ SELL (LP)</span></span>
-          <span style="color:#e2e8f0">--- D-VWAP</span>
-          <span style="color:#22d3ee">— SMA200</span>
-          <span id="viewInfo" onclick="resetToLive()" title="Middle Wheel Up/Down: Zoom Candles Smaller/Larger | Drag or Shift+Wheel: Pan All History | Double-click: Reset" style="color:#22c55e;margin-left:auto">LIVE</span>
-        </div>
-        <div class="chart-box">
-          <canvas id="chartCanvas"></canvas>
-        </div>
-      </div>
-
-      <div class="panel bottom-grid">
-        <div>
-          <div class="side-head">
-            <h3>KEY LEVELS LADDER (SPOT EQ.)</h3>
-            <span class="mono" style="font-size:9.5px;color:#64748b">SPOT PRICE · DIST</span>
-          </div>
-          <div id="ladderList" class="mono"></div>
-        </div>
-
-        <div class="of-box mono">
-          <div class="of-title">LIVE ORDERFLOW &amp; WALLS</div>
-          <div class="of-grid">
-            <div class="of-mini"><div class="of-mini-lbl">Top Bid Wall (Lower)</div><div class="of-mini-val" style="color:#fdba74" id="statBidWall">--</div></div>
-            <div class="of-mini"><div class="of-mini-lbl">Top Ask Wall (Upper)</div><div class="of-mini-val" style="color:#fde047" id="statAskWall">--</div></div>
-            <div class="of-mini"><div class="of-mini-lbl">Buy Vol</div><div class="of-mini-val green" id="statBuyVol">0.00</div></div>
-            <div class="of-mini"><div class="of-mini-lbl">Sell Vol</div><div class="of-mini-val red" id="statSellVol">0.00</div></div>
-          </div>
-          <div class="of-title" style="color:#fbbf24">LIVE FEED STATUS (MT4 DIRECT)</div>
-          <div class="tape" id="whaleTape">
-            <div style="color:#4ade80;font-size:10px;padding:4px">Streaming directly from FP Markets MT4 (/api/mt4-candles)...</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="tooltip mono" id="tt"></div>
-
-  <div class="drawer" id="botDrawer">
-    <h4><span>SEND TO @GoldFXZbot</span><span style="cursor:pointer;color:#94a3b8" onclick="toggleBot()">✕</span></h4>
-    <label>Entry Price</label><input id="entry" placeholder="3610 - 3613.5" />
-    <label>Stop Loss (SL)</label><input id="sl" placeholder="3620" />
-    <label>TP1</label><input id="tp1" placeholder="3600" />
-    <label>TP2 (Optional)</label><input id="tp2" placeholder="3585" />
-    <label>Note (Optional)</label><input id="note" placeholder="Short Gamma fade setup" />
-    <div class="btn-row">
-      <button class="btn-buy" onclick="sendSig('BUY')">BUY + CHART</button>
-      <button class="btn-sell" onclick="sendSig('SELL')">SELL + CHART</button>
-    </div>
-    <button class="btn-snap" onclick="sendSig('UPDATE')">📸 SEND CHART SNAPSHOT + DETAILS</button>
-    <div id="sigStatus"></div>
-  </div>
-
-<script>
-  const BD_OFFSET_MS = 6 * 60 * 60 * 1000;
-  const MT4_OFFSET_MS = 2 * 60 * 60 * 1000;
-  const TF_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000 };
-
-  const DEFAULT_BAR_STEP = 7.5;
-  const MIN_BAR_STEP = 2.5;
-  const MAX_BAR_STEP = 34.0;
-  let barStep = DEFAULT_BAR_STEP;
-  let viewOffset = 0;
-  let priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
-
-  const candlesByTF = {
-    '1m': new Map(),
-    '5m': new Map(),
-    '15m': new Map(),
-    '30m': new Map(),
-    '1h': new Map()
-  };
-
-  function formatBDTime(tsMs, withSeconds = false) {
-    const d = new Date(tsMs + BD_OFFSET_MS);
-    const hh = String(d.getUTCHours()).padStart(2, '0');
-    const mm = String(d.getUTCMinutes()).padStart(2, '0');
-    if (!withSeconds) return `${hh}:${mm}`;
-    return `${hh}:${mm}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
-  }
-
-  function formatMT4Time(tsMs, withSeconds = true) {
-    const d = new Date(tsMs + MT4_OFFSET_MS);
-    const hh = String(d.getUTCHours()).padStart(2, '0');
-    const mm = String(d.getUTCMinutes()).padStart(2, '0');
-    if (!withSeconds) return `${hh}:${mm}`;
-    return `${hh}:${mm}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
-  }
-
-  function formatBDDateTime(tsMs) {
-    const d = new Date(tsMs + BD_OFFSET_MS);
-    return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}:${String(d.getUTCSeconds()).padStart(2,'0')} BDT`;
-  }
-
-  function getBDDayKey(tsMs) { return new Date(tsMs + BD_OFFSET_MS).toISOString().slice(0, 10); }
-
-  function parseOTLTs(raw) {
-    if (raw === null || raw === undefined || raw === '') return NaN;
-    let ms = NaN;
-    if (typeof raw === 'number' && isFinite(raw)) {
-      ms = raw < 1e12 ? raw * 1000 : raw;
-    } else {
-      const s = String(raw).trim();
-      if (!s) return NaN;
-      if (/^\d+(\.\d+)?$/.test(s)) {
-        const n = Number(s);
-        ms = n < 1e12 ? n * 1000 : n;
-      } else {
-        const hasTZ = /(Z|[+-]\d{2}:?\d{2})$/i.test(s);
-        const iso = s.includes('T') ? s : s.replace(' ', 'T');
-        ms = Date.parse(hasTZ ? iso : (iso + 'Z'));
-        if (isNaN(ms)) ms = Date.parse(iso);
-      }
+def _normalize_tf(tf_raw) -> str:
+    s = str(tf_raw or "").strip().lower()
+    mapping = {
+        "1": "1m", "m1": "1m", "1m": "1m", "1min": "1m",
+        "5": "5m", "m5": "5m", "5m": "5m", "5min": "5m",
+        "15": "15m", "m15": "15m", "15m": "15m", "15min": "15m",
+        "30": "30m", "m30": "30m", "30m": "30m", "30min": "30m",
+        "60": "1h", "h1": "1h", "1h": "1h", "60m": "1h",
     }
-    if (!isNaN(ms)) {
-      const refNow = (typeof rawCandles !== 'undefined' && rawCandles.length)
-        ? rawCandles[rawCandles.length - 1].time
-        : Date.now();
-      if (ms > refNow + 10 * 60 * 1000) {
-        ms -= BD_OFFSET_MS;
-      }
-    }
-    return ms;
-  }
+    return mapping.get(s, "1m")
 
-  async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    try { return await fetch(url, { ...options, signal: ctrl.signal }); } finally { clearTimeout(timer); }
-  }
-
-  function _extractListJS(obj, keys) {
-    if (Array.isArray(obj)) return obj;
-    if (obj && typeof obj === 'object') for (const k of keys) if (Array.isArray(obj[k])) return obj[k];
-    return [];
-  }
-
-  let vannaFlipPrice = null, vannaMagnetPrice = 3700.0, charmPinPrice = 3500.0, quantExtraInFlight = false;
-  async function loadQuantExtra() {
-    if (quantExtraInFlight) return; quantExtraInFlight = true;
-    try {
-      const r = await fetchWithTimeout('/api/quant-extra', {}, 5000);
-      const q = await r.json();
-      if (!q || !q.ok) return;
-      if (q.vanna_flip !== null && isFinite(Number(q.vanna_flip))) vannaFlipPrice = Number(q.vanna_flip);
-      if (q.vanna_magnet !== null && isFinite(Number(q.vanna_magnet))) vannaMagnetPrice = Number(q.vanna_magnet);
-      if (q.charm_pin !== null && isFinite(Number(q.charm_pin))) charmPinPrice = Number(q.charm_pin);
-      rebuildKeyLevels();
-    } catch (e) {} finally { quantExtraInFlight = false; }
-  }
-
-  let clusterDeltaObjects = [], cdInFlight = false;
-  async function loadClusterDelta() {
-    if (cdInFlight) return; cdInFlight = true;
-    const dot = document.getElementById('cdDot'), txt = document.getElementById('cdText');
-    try {
-      const r = await fetchWithTimeout('/api/clusterdelta-live', {}, 4000);
-      const d = await r.json();
-      if (!d || !d.ok) { if (dot) dot.classList.add('err'); if (txt) txt.textContent = 'MT4 CD Off'; return; }
-      clusterDeltaObjects = Array.isArray(d.objects) ? d.objects : [];
-      if (dot) dot.classList.remove('err');
-      if (txt) txt.textContent = `MT4 CD (${clusterDeltaObjects.length})`;
-      scheduleDraw();
-    } catch (e) {
-      if (dot) dot.classList.add('err'); if (txt) txt.textContent = 'MT4 CD Err';
-    } finally { cdInFlight = false; }
-  }
-
-  let dynamicFlip = 3613.50;
-  // SUB_H & GAP_H set to 0 to completely remove bottom VOLUME x DELTA panel
-  const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 0, GAP_H = 0;
-
-  let currentTF = '5m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
-  let callWallPrice = 3650.0, putWallPrice = 3600.0;
-  let liveSpot = null, latestRawPrice = null, cmePrice = null;
-  let baseMT4Candles = [], rawCandles = [], mt4SymbolName = 'XAUUSD';
-  let priceOffset = 0;
-  let manualOffset = parseFloat(localStorage.getItem('gold_mt5_offset') || '0') || 0;
-  let manualBasisAdj = parseFloat(localStorage.getItem('gold_basis_adj') || '0') || 0;
-  let autoBasisFromOTL = null;
-  let rawTrades = [], depthBids = [], depthAsks = [], plottedBubbles = [], plottedCandles = [];
-  let isLoadingKlines = false;
-
-  let liveFlowPulse = true;
-  const candleFlowPulse = new Map();
-
-  let lockedPlan = { buy: null, sell: null, cw: null, pw: null, basis: null };
-  let autoTGEnabled = true, lastAutoSentKey = '', lastAutoSentTs = 0;
-
-  let activeTrade = JSON.parse(localStorage.getItem('gold_active_trade') || 'null');
-  function saveActiveTrade() {
-    if (activeTrade) localStorage.setItem('gold_active_trade', JSON.stringify(activeTrade));
-    else localStorage.removeItem('gold_active_trade');
-    renderActiveTradeBadge();
-  }
-  function renderActiveTradeBadge() {
-    const el = document.getElementById('activeTradeBadge');
-    if (!el) return;
-    if (!activeTrade) { el.textContent = ''; return; }
-    el.textContent = `● ACTIVE ${activeTrade.side}: Entry $${activeTrade.entryMid.toFixed(1)} | SL $${activeTrade.sl.toFixed(1)} | TP1 $${activeTrade.tp1.toFixed(1)}${activeTrade.tp1Hit ? ' (BE)' : ''}`;
-  }
-  function checkActiveTradeUpdates() {
-    if (!activeTrade || !liveSpot) return;
-    const t = activeTrade, p = liveSpot;
-    let updateMsg = null, closeTrade = false;
-    if (t.side === 'BUY') {
-      if (!t.tp1Hit && p >= t.tp1) {
-        t.tp1Hit = true; t.sl = t.entryMid;
-        updateMsg = `✅ TP1 HIT (+$${(t.tp1 - t.entryMid).toFixed(1)}) on BUY!\n🔒 SL moved to Breakeven (BE): $${t.entryMid.toFixed(1)}\nNext Target TP2: $${t.tp2.toFixed(1)}`;
-        saveActiveTrade();
-      } else if (t.tp1Hit && p >= t.tp2) {
-        updateMsg = `🎯 TP2 HIT (+$${(t.tp2 - t.entryMid).toFixed(1)}) on BUY! Trade Closed in FULL PROFIT!`;
-        closeTrade = true;
-      } else if (p <= t.sl) {
-        updateMsg = t.tp1Hit ? `🔒 BREAVEN (BE) HIT at $${t.sl.toFixed(1)} on BUY. TP1 already secured.` : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on BUY.`;
-        closeTrade = true;
-      }
-    } else if (t.side === 'SELL') {
-      if (!t.tp1Hit && p <= t.tp1) {
-        t.tp1Hit = true; t.sl = t.entryMid;
-        updateMsg = `✅ TP1 HIT (+$${(t.entryMid - t.tp1).toFixed(1)}) on SELL!\n🔒 SL moved to Breakeven (BE): $${t.entryMid.toFixed(1)}\nNext Target TP2: $${t.tp2.toFixed(1)}`;
-        saveActiveTrade();
-      } else if (t.tp1Hit && p <= t.tp2) {
-        updateMsg = `🎯 TP2 HIT (+$${(t.entryMid - t.tp2).toFixed(1)}) on SELL! Trade Closed in FULL PROFIT!`;
-        closeTrade = true;
-      } else if (p >= t.sl) {
-        updateMsg = t.tp1Hit ? `🔒 BREAVEN (BE) HIT at $${t.sl.toFixed(1)} on SELL. TP1 already secured.` : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on SELL.`;
-        closeTrade = true;
-      }
-    }
-    if (updateMsg) {
-      document.getElementById('note').value = updateMsg;
-      sendSig('UPDATE');
-      if (closeTrade) { activeTrade = null; saveActiveTrade(); }
-    }
-  }
-
-  let drawPending = false, kpiTimer = null, pendingKpiPrice = null;
-  let lastLadderRender = 0, latestDVWAP = null;
-  let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
-  let closedVersion = 1, baseCache = null, vpCacheKey = '';
-  let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
-  let mouseX = null, mouseY = null;
-
-  const OPTS = { hud: true, otlZone: true, profile: true, clusterdelta: true, vwap: true, ema: false, sma200: true, levels: true, liq: false, otl: true };
-  let KEY_LEVELS = [];
-
-  function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
-  function effOffset() { return priceOffset + manualOffset; }
-
-  function aggregateCandles(m1List, tf) {
-    if (!Array.isArray(m1List) || !m1List.length) return [];
-    const barMs = TF_MS[tf] || 60000;
-    if (barMs <= 60000) return m1List.slice();
-
-    const buckets = new Map();
-    for (let i = 0; i < m1List.length; i++) {
-      const c = m1List[i];
-      const bTime = Math.floor(c.time / barMs) * barMs;
-      let b = buckets.get(bTime);
-      if (!b) {
-        b = {
-          time: bTime,
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-          vol: c.vol || 0,
-          buyVol: c.buyVol || 0
-        };
-        buckets.set(bTime, b);
-      } else {
-        if (c.high > b.high) b.high = c.high;
-        if (c.low < b.low) b.low = c.low;
-        b.close = c.close;
-        b.vol += (c.vol || 0);
-        b.buyVol += (c.buyVol || 0);
-      }
-    }
-    return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
-  }
-
-  function applyTimeframeCandles() {
-    const tfMap = candlesByTF[currentTF];
-    const nativeList = tfMap && tfMap.size ? Array.from(tfMap.values()).sort((a, b) => a.time - b.time) : [];
-    const resampled = baseMT4Candles.length ? aggregateCandles(baseMT4Candles, currentTF) : [];
-
-    if (nativeList.length >= resampled.length && nativeList.length > 0) {
-      rawCandles = nativeList;
-    } else if (resampled.length > 0) {
-      rawCandles = resampled;
-    } else {
-      return;
-    }
-
-    const tfLabel = currentTF.toUpperCase();
-    const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
-    dot.className = 'dot ws';
-    txt.textContent = `MT4 ${mt4SymbolName} ${tfLabel} (${rawCandles.length})`;
-
-    latestRawPrice = rawCandles[rawCandles.length - 1].close;
-    liveSpot = latestRawPrice + effOffset();
-    markCandlesDirty();
-    updateOffsetBadge();
-    updateAutoBasisFromOTL();
-    const hi = Math.max(...rawCandles.map(c => c.high + effOffset()));
-    const lo = Math.min(...rawCandles.map(c => c.low + effOffset()));
-    document.getElementById('kpiRange').textContent = `MT4 ${tfLabel} Range: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
-    updateKPIPriceDisplay(liveSpot, false);
-    updateQuantAnalytics();
-    scheduleDraw();
-  }
-
-  function getEffectiveBasis() {
-    let base = 0;
-    if (cmePrice !== null && liveSpot !== null) {
-      const cmeGap = cmePrice - liveSpot;
-      if (Math.abs(cmeGap) <= 25) base = cmeGap;
-    } else if (autoBasisFromOTL !== null && isFinite(autoBasisFromOTL) && Math.abs(autoBasisFromOTL) <= 15) {
-      base = autoBasisFromOTL;
-    }
-    return base + manualBasisAdj;
-  }
-
-  function updateAutoBasisFromOTL() {
-    if (!liveSpot || !rawTrades.length) return;
-    const refClose = rawCandles.length ? rawCandles[rawCandles.length - 1].close + effOffset() : liveSpot;
-    const latest = [...rawTrades]
-      .filter(t => {
-        const fp = getTradeFuturesPrice(t);
-        return fp > 0 && Math.abs(fp - refClose) <= 15 && !isNaN(parseOTLTs(t.timestamp));
-      })
-      .sort((a, b) => parseOTLTs(b.timestamp) - parseOTLTs(a.timestamp))[0];
-    if (!latest) {
-      autoBasisFromOTL = 0;
-      return;
-    }
-    const diff = getTradeFuturesPrice(latest) - refClose;
-    autoBasisFromOTL = Math.max(-15, Math.min(15, diff));
-  }
-
-  function futuresToSpot(futPrice) {
-    const p = Number(futPrice);
-    if (!isFinite(p) || p <= 0) return NaN;
-    return p - getEffectiveBasis();
-  }
-
-  function findExactCandleIndex(baseList, latest, tsMs, barMs) {
-    const totalLen = baseList.length + 1;
-    if (!totalLen) return -1;
-    const firstT = baseList.length ? baseList[0].time : latest.time;
-    const lastT = latest.time;
-    if (tsMs < firstT || tsMs > lastT + barMs) return -1;
-    if (tsMs >= lastT) return totalLen - 1;
-
-    let lo = 0, hi = baseList.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      const tMid = baseList[mid].time;
-      if (tsMs >= tMid && tsMs < tMid + barMs) return mid;
-      if (tsMs < tMid) hi = mid - 1;
-      else lo = mid + 1;
-    }
-    return Math.max(0, Math.min(totalLen - 1, hi));
-  }
-
-  function onManualBasisChange() {
-    const val = parseFloat(document.getElementById('manualBasisInput').value);
-    manualBasisAdj = isNaN(val) ? 0 : val;
-    localStorage.setItem('gold_basis_adj', String(manualBasisAdj));
-    updateBasis(); rebuildKeyLevels(); scheduleDraw();
-  }
-
-  function getTradeFuturesPrice(t) {
-    const p = parseFloat(t.underlying_price ?? t.spot_price ?? t.price ?? t.cme_gold_price ?? 0);
-    return (isFinite(p) && p > 0) ? p : NaN;
-  }
-
-  function toggleAutoTG() {
-    autoTGEnabled = !autoTGEnabled;
-    const btn = document.getElementById('autoTgBtn');
-    btn.textContent = `Auto-TG: ${autoTGEnabled ? 'ON' : 'OFF'}`;
-    btn.classList.toggle('active-green', autoTGEnabled);
-  }
-
-  function lockTradePlan(force = false) {
-    if (!liveSpot || !putWallPrice || !callWallPrice) return;
-    const rHalf = v => Math.round(v * 2) / 2;
-    const currentBasis = getEffectiveBasis();
-    const invalidSell = lockedPlan.sell && lockedPlan.sell.entryLow < liveSpot - 1.0;
-    const invalidBuy = lockedPlan.buy && lockedPlan.buy.entryHigh > liveSpot + 1.0;
-    const wallChanged = lockedPlan.cw !== callWallPrice || lockedPlan.pw !== putWallPrice || Math.abs((lockedPlan.basis || 0) - currentBasis) > 0.4;
-    if (!force && lockedPlan.buy && lockedPlan.sell && !wallChanged && !invalidSell && !invalidBuy) {
-      checkAutoTelegramTrigger(); return;
-    }
-    lockedPlan.cw = callWallPrice; lockedPlan.pw = putWallPrice; lockedPlan.basis = currentBasis;
-    const spot = liveSpot, cwSpot = futuresToSpot(callWallPrice), pwSpot = futuresToSpot(putWallPrice);
-    const vwap = latestDVWAP || spot, flipSpot = futuresToSpot(dynamicFlip);
-    const emMaxSpot = latestSnapshot && latestSnapshot.max_1d ? futuresToSpot(Number(latestSnapshot.max_1d)) : NaN;
-    const emMinSpot = latestSnapshot && latestSnapshot.min_1d ? futuresToSpot(Number(latestSnapshot.min_1d)) : NaN;
-    const resistances = [cwSpot, vwap, emMaxSpot, flipSpot].filter(p => isFinite(p) && p >= spot + 1.5 && p <= spot + 60).sort((a, b) => a - b);
-    const supports = [pwSpot, vwap, emMinSpot, flipSpot].filter(p => isFinite(p) && p <= spot - 1.5 && p >= spot - 60).sort((a, b) => b - a);
-    const sellAnchor = resistances.length ? resistances[0] : (spot + 5.5);
-    const sellHigh = rHalf(sellAnchor), sellLow = rHalf(Math.max(spot + 0.5, sellHigh - 2.5));
-    const sellSL = rHalf(sellHigh + 8.0), sellTP1 = rHalf(supports.length ? Math.min(sellLow - 6.0, supports[0]) : (sellLow - 10.0));
-    const sellTP2 = rHalf(Math.min(sellTP1 - 6.0, supports.length > 1 ? supports[1] : (sellTP1 - 12.0)));
-    const buyAnchor = supports.length ? supports[0] : (spot - 5.5);
-    const buyLow = rHalf(buyAnchor), buyHigh = rHalf(Math.min(spot - 0.5, buyLow + 2.5));
-    const buySL = rHalf(buyLow - 8.0), buyTP1 = rHalf(resistances.length ? Math.max(buyHigh + 6.0, resistances[0]) : (buyHigh + 10.0));
-    const buyTP2 = rHalf(Math.max(buyTP1 + 6.0, resistances.length > 1 ? resistances[1] : (buyTP1 + 12.0)));
-    lockedPlan.buy = { entryLow: buyLow, entryHigh: buyHigh, sl: buySL, tp1: buyTP1, tp2: buyTP2 };
-    lockedPlan.sell = { entryLow: sellLow, entryHigh: sellHigh, sl: sellSL, tp1: sellTP1, tp2: sellTP2 };
-    renderLockedPlanUI(); checkAutoTelegramTrigger();
-  }
-
-  function renderLockedPlanUI() {
-    if (!lockedPlan.buy || !lockedPlan.sell) return;
-    const b = lockedPlan.buy, s = lockedPlan.sell;
-    document.getElementById('planBuyText').innerHTML = `Entry: <b>$${b.entryLow.toFixed(1)}–$${b.entryHigh.toFixed(1)}</b> · SL: <b>$${b.sl.toFixed(1)}</b> · TP1: <b>$${b.tp1.toFixed(1)}</b> · TP2: <b>$${b.tp2.toFixed(1)}</b>`;
-    document.getElementById('planSellText').innerHTML = `Entry: <b>$${s.entryLow.toFixed(1)}–$${s.entryHigh.toFixed(1)}</b> · SL: <b>$${s.sl.toFixed(1)}</b> · TP1: <b>$${s.tp1.toFixed(1)}</b> · TP2: <b>$${s.tp2.toFixed(1)}</b>`;
-  }
-
-  function updateTradePlanStrip() { lockTradePlan(false); }
-
-  function checkAutoTelegramTrigger() {
-    if (!autoTGEnabled || !liveSpot || !lockedPlan.buy || !lockedPlan.sell) return;
-    const now = Date.now(); if (now - lastAutoSentTs < 30 * 60 * 1000) return;
-    const gateTxt = (document.getElementById('gateTitle')?.textContent || '').toUpperCase();
-    const isBullGate = gateTxt.includes('BULLISH ALIGNED'), isBearGate = gateTxt.includes('BEARISH ALIGNED');
-    const b = lockedPlan.buy, s = lockedPlan.sell;
-    if (isBullGate && liveSpot >= b.entryLow && liveSpot <= b.entryHigh) {
-      const key = `BUY_${b.entryLow.toFixed(1)}`;
-      if (key !== lastAutoSentKey) { lastAutoSentKey = key; lastAutoSentTs = now; sendLockedPlanToTG('BUY', true); }
-    } else if (isBearGate && liveSpot >= s.entryLow && liveSpot <= s.entryHigh) {
-      const key = `SELL_${s.entryHigh.toFixed(1)}`;
-      if (key !== lastAutoSentKey) { lastAutoSentKey = key; lastAutoSentTs = now; sendLockedPlanToTG('SELL', true); }
-    }
-  }
-
-  async function sendLockedPlanToTG(side, isAuto = false) {
-    if (!lockedPlan.buy || !lockedPlan.sell) lockTradePlan(true);
-    const p = side === 'BUY' ? lockedPlan.buy : lockedPlan.sell; if (!p) return;
-    document.getElementById('entry').value = `${p.entryLow.toFixed(1)} - ${p.entryHigh.toFixed(1)}`;
-    document.getElementById('sl').value = p.sl.toFixed(1);
-    document.getElementById('tp1').value = p.tp1.toFixed(1);
-    document.getElementById('tp2').value = p.tp2.toFixed(1);
-    document.getElementById('note').value = isAuto ? `Auto-Triggered inside locked ${side} zone (${activeContract})` : `Locked ${side} setup (${activeContract})`;
-    await sendSig(side);
-    activeTrade = { side, entryLow: p.entryLow, entryHigh: p.entryHigh, entryMid: (p.entryLow + p.entryHigh) / 2, sl: p.sl, tp1: p.tp1, tp2: p.tp2, tp1Hit: false };
-    saveActiveTrade();
-  }
-
-  function togglePulse() {
-    liveFlowPulse = !liveFlowPulse;
-    const btn = document.getElementById('pulseToggleBtn');
-    btn.textContent = `Pulse: ${liveFlowPulse ? 'ON' : 'OFF'}`;
-    btn.classList.toggle('active-green', liveFlowPulse);
-    scheduleDraw();
-  }
-
-  function rebuildKeyLevels() {
-    const s = latestSnapshot, spotP = liveSpot || (s ? futuresToSpot(Number(s.atm_price)) : 3600);
-    const levels = [
-      { label: `Call Wall (${activeContract})`, short: 'CW', price: futuresToSpot(callWallPrice), futPrice: callWallPrice, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
-      { label: `Put Wall (${activeContract})`, short: 'PW', price: futuresToSpot(putWallPrice), futPrice: putWallPrice, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
-      { label: 'Gamma Flip', short: 'FLIP', price: futuresToSpot(dynamicFlip), futPrice: dynamicFlip, cls: 'flip', color: '#f43f5e', dash: [] },
-      { label: 'Spot Gold', short: 'SPOT', price: spotP, cls: 'spot', color: '#facc15', dash: [3, 3], isSpot: true }
-    ];
-    if (vannaFlipPrice !== null) levels.push({ label: 'Vanna Flip', short: 'V-FLIP', price: futuresToSpot(vannaFlipPrice), futPrice: vannaFlipPrice, cls: 'vanna', color: '#22d3ee', dash: [6, 3] });
-    if (vannaMagnetPrice !== null) levels.push({ label: 'Vanna Magnet', short: 'V-MAG', price: futuresToSpot(vannaMagnetPrice), futPrice: vannaMagnetPrice, cls: 'vanna', color: '#06b6d4', dash: [3, 3] });
-    if (charmPinPrice !== null) levels.push({ label: 'Charm Pin', short: 'C-PIN', price: futuresToSpot(charmPinPrice), futPrice: charmPinPrice, cls: 'charm', color: '#fb923c', dash: [5, 3] });
-    if (s) {
-      if (s.above_poc) levels.push({ label: 'Above POC', short: 'A-POC', price: futuresToSpot(Number(s.above_poc)), futPrice: Number(s.above_poc), cls: 'va', color: '#a855f7', dash: [5, 4] });
-      if (s.under_poc) levels.push({ label: 'Under POC', short: 'U-POC', price: futuresToSpot(Number(s.under_poc)), futPrice: Number(s.under_poc), cls: 'va', color: '#a855f7', dash: [5, 4] });
-      if (s.max_1d) levels.push({ label: '1D EM Max', short: 'EM MAX', price: futuresToSpot(Number(s.max_1d)), futPrice: Number(s.max_1d), cls: '', color: '#94a3b8', dash: [3, 4] });
-      if (s.min_1d) levels.push({ label: '1D EM Min', short: 'EM MIN', price: futuresToSpot(Number(s.min_1d)), futPrice: Number(s.min_1d), cls: '', color: '#94a3b8', dash: [3, 4] });
-      if (s.poc) levels.push({ label: 'Max Pain / POC', short: 'POC', price: futuresToSpot(Number(s.poc)), futPrice: Number(s.poc), cls: 'poc', color: '#38bdf8', dash: [6, 3] });
-    }
-    KEY_LEVELS = levels;
-    renderLadder(); updateTradePlanStrip(); scheduleDraw();
-  }
-
-  function onManualOffsetChange() {
-    const val = parseFloat(document.getElementById('manualOffsetInput').value);
-    manualOffset = isNaN(val) ? 0 : val;
-    localStorage.setItem('gold_mt5_offset', String(manualOffset));
-    if (latestRawPrice !== null) { liveSpot = latestRawPrice + effOffset(); updateKPIPriceDisplay(liveSpot, true); }
-    else if (rawCandles.length) { latestRawPrice = rawCandles[rawCandles.length - 1].close; liveSpot = latestRawPrice + effOffset(); updateKPIPriceDisplay(liveSpot, true); }
-    markCandlesDirty(); updateOffsetBadge(); updateAutoBasisFromOTL(); rebuildKeyLevels(); updateQuantAnalytics(); scheduleDraw();
-  }
-
-  function updateOffsetBadge() {
-    const mStr = manualOffset !== 0 ? ` (Adj ${manualOffset >= 0 ? '+' : ''}${manualOffset.toFixed(1)})` : '';
-    document.getElementById('offsetInfo').textContent = `MT4 Direct${mStr}`;
-  }
-
-  function syncToggleUI() {
-    const map = {
-      hud:          { id: 'hudToggleBtn', label: 'HUD', cls: 'active-amber' },
-      otlZone:      { id: 'otlZoneToggleBtn', label: 'Zones', cls: 'active-green' },
-      profile:      { id: 'profileToggleBtn', label: 'VP', cls: 'active-cyan' },
-      clusterdelta: { id: 'cdToggleBtn', label: 'MT4 CD', cls: 'active-cyan' },
-      vwap:         { id: 'vwapToggleBtn', label: 'VWAP', cls: 'active-cyan' },
-      ema:          { id: 'emaToggleBtn', label: 'EMA 9/21', cls: 'active-purple' },
-      sma200:       { id: 'sma200ToggleBtn', label: 'SMA 200', cls: 'active-cyan' },
-      levels:       { id: 'levelsToggleBtn', label: 'Levels', cls: 'active' },
-      liq:          { id: 'liqToggleBtn', label: 'Liquidity', cls: 'active-amber' },
-      otl:          { id: 'otlToggleBtn', label: 'Splash', cls: 'active-green' }
-    };
-    Object.keys(map).forEach(k => {
-      const m = map[k], el = document.getElementById(m.id); if (!el) return;
-      el.textContent = `${m.label}: ${OPTS[k] ? 'ON' : 'OFF'}`;
-      el.classList.toggle(m.cls, OPTS[k]);
-    });
-  }
-
-  function scheduleDraw() { if (drawPending) return; drawPending = true; requestAnimationFrame(() => { drawPending = false; draw(); }); }
-  function scheduleKpiUpdate(price) {
-    pendingKpiPrice = price; if (kpiTimer !== null) return;
-    kpiTimer = setTimeout(() => { kpiTimer = null; if (pendingKpiPrice !== null) { updateKPIPriceDisplay(pendingKpiPrice, false); pendingKpiPrice = null; } }, 100);
-  }
-
-  function setTF(tf) {
-    currentTF = tf;
-    document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf));
-    viewOffset = 0;
-    priceZoom = 1.0;
-    pricePan = 0.0;
-    applyTimeframeCandles();
-    loadKlines(true);
-  }
-  function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
-  function resetToLive() { viewOffset = 0; barStep = DEFAULT_BAR_STEP; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
-  function toggleOpt(key) { OPTS[key] = !OPTS[key]; syncToggleUI(); scheduleDraw(); }
-
-  function renderLadder() {
-    const spotObj = KEY_LEVELS.find(k => k.isSpot); if (spotObj && liveSpot) spotObj.price = liveSpot;
-    const sorted = [...KEY_LEVELS].sort((a, b) => b.price - a.price);
-    document.getElementById('ladderList').innerHTML = sorted.map(k => {
-      let distHtml = '<span class="dist">—</span>';
-      if (!k.isSpot && liveSpot) { const d = k.price - liveSpot; distHtml = `<span class="dist" style="color:${d>=0?'#4ade80':'#f87171'}">${d>=0?'+':''}${d.toFixed(1)}</span>`; }
-      else if (k.isSpot) distHtml = `<span class="dist" style="color:#fbbf24">LIVE</span>`;
-      const titleAttr = k.futPrice ? `title="GC Futures: $${k.futPrice.toFixed(2)}"` : '';
-      return `<div class="ladder-row ${k.cls}" ${titleAttr}><span>${k.label}</span><span>$${k.price.toFixed(2)}</span>${distHtml}</div>`;
-    }).join('');
-  }
-
-  function classify(t) {
-    const isCall = (t.instrument_class || '').toUpperCase() === 'C';
-    const isLong = (t.side || '').toUpperCase() === 'LONG';
-    if (isLong && isCall)  return { group: 'BUY',   label: 'BUY',        code: 'LC', ring: '#22c55e', core: null,      col: '#22c55e', textCol: '#4ade80', dir: 1,  isHedge: false };
-    if (isLong && !isCall) return { group: 'SELL',  label: 'SELL',       code: 'LP', ring: '#ef4444', core: null,      col: '#ef4444', textCol: '#f87171', dir: -1, isHedge: false };
-    if (!isLong && !isCall)return { group: 'HEDGE', label: 'BUY HEDGE',  code: 'SP', ring: '#22c55e', core: '#2563eb', col: '#22c55e', textCol: '#60a5fa', dir: 1,  isHedge: true };
-    return                        { group: 'HEDGE', label: 'SELL HEDGE', code: 'SC', ring: '#ef4444', core: '#2563eb', col: '#ef4444', textCol: '#60a5fa', dir: -1, isHedge: true };
-  }
-
-  function fmtP(v) {
-    const abs = Math.abs(v);
-    if (abs >= 1e9) return (v < 0 ? '-$' : '$') + (abs / 1e9).toFixed(2) + 'B';
-    if (abs >= 1e6) return (v < 0 ? '-$' : '$') + (abs / 1e6).toFixed(2) + 'M';
-    if (abs >= 1e3) return (v < 0 ? '-$' : '$') + Math.round(abs / 1e3) + 'k';
-    return (v < 0 ? '-$' : '$') + Math.round(abs);
-  }
-  function fmtCompactK(v) {
-    const abs = Math.abs(v);
-    if (abs >= 1e6) return (abs / 1e6).toFixed(1) + 'M';
-    if (abs >= 1e3) return Math.round(abs / 1e3) + 'K';
-    return Math.round(abs) + '';
-  }
-  function fmtSignedCompactK(v) { return Math.abs(v) < 1000 ? '0' : ((v > 0 ? '+' : '-') + fmtCompactK(v)); }
-  function fmtSignedP(v) { return (v >= 0 ? '+' : '') + fmtP(v); }
-  function toggleBot() { const d = document.getElementById('botDrawer'); d.style.display = d.style.display === 'block' ? 'none' : 'block'; }
-  function tickClock() { const now = Date.now(); document.getElementById('clock').textContent = `BD ${formatBDTime(now, true)} | MT4 ${formatMT4Time(now, true)}`; }
-
-  function updateBasis() {
-    if (liveSpot !== null) {
-      const eff = getEffectiveBasis();
-      const src = (cmePrice !== null && Math.abs(cmePrice - liveSpot) <= 25) ? 'LIVE CME' : 'AUTO';
-      const adjTxt = manualBasisAdj !== 0 ? ` (Adj ${manualBasisAdj >= 0 ? '+' : ''}${manualBasisAdj.toFixed(1)})` : '';
-      document.getElementById('kpiCmeSub').textContent = `${src} Basis: ${eff >= 0 ? '+' : ''}$${eff.toFixed(2)}${adjTxt}`;
-    }
-  }
-
-  function updateKPIPriceDisplay(syncedPrice, forceLadder = false) {
-    if (syncedPrice === null || isNaN(syncedPrice)) return;
-    document.getElementById('kpiSpot').textContent = '$' + syncedPrice.toFixed(2);
-    const ivTxt = latestSnapshot && latestSnapshot.avg_iv ? `${(Number(latestSnapshot.avg_iv) * 100).toFixed(1)}%` : '--';
-    const vwapTxt = latestDVWAP ? `$${latestDVWAP.toFixed(1)}` : '--';
-    document.getElementById('kpiFlipVal').textContent = `$${futuresToSpot(dynamicFlip).toFixed(2)}`;
-    document.getElementById('kpiFlipDist').textContent = `IV: ${ivTxt} · D-VWAP: ${vwapTxt}`;
-    const spotObj = KEY_LEVELS.find(k => k.isSpot); if (spotObj) spotObj.price = syncedPrice;
-    updateBasis(); checkActiveTradeUpdates(); checkAutoTelegramTrigger();
-    const now = Date.now(); if (forceLadder || now - lastLadderRender > 220) { lastLadderRender = now; renderLadder(); updateTradePlanStrip(); }
-  }
-
-  async function loadContracts() {
-    if (contractsInFlight) return; contractsInFlight = true;
-    const bar = document.getElementById('contractBar');
-    try {
-      const r = await fetchWithTimeout('/api/otl-contracts', {}, 8000), res = await r.json();
-      if (!res.ok) { if (!activeContractsList.length) bar.innerHTML = `<span class="contract-label">CONTRACTS:</span><button class="ctab active" onclick="selectContract('${activeContract}')">${activeContract}</button>`; return; }
-      const rawList = _extractListJS(res.data, ['contracts', 'active_contracts', 'data', 'results', 'items']);
-      const normalized = rawList.map(c => typeof c === 'string' ? { symbol: c.replace(/[^a-zA-Z0-9_-]/g, ''), dte: '--', type: 'OPT', trades: 0, total_premium: 0 } : (c && typeof c === 'object' ? { symbol: String(c.symbol || c.contract || c.code || '').replace(/[^a-zA-Z0-9_-]/g, ''), dte: c.dte ?? '--', type: c.type || 'OPT', trades: c.trades ?? 0, total_premium: Number(c.total_premium || 0) } : null)).filter(x => x && x.symbol);
-      if (!normalized.length) return;
-      activeContractsList = normalized;
-      if (!activeContractsList.find(c => c.symbol === activeContract)) { activeContract = activeContractsList[0].symbol; document.getElementById('qWallContract').textContent = activeContract; }
-      renderContractBar(); loadContractProfile(activeContract);
-    } catch (e) {} finally { contractsInFlight = false; }
-  }
-
-  function renderContractBar() {
-    const bar = document.getElementById('contractBar');
-    const btns = activeContractsList.map(c => `<button class="ctab ${c.symbol === activeContract ? 'active' : ''}" onclick="selectContract('${c.symbol}')">${c.symbol} (${c.dte}D)</button>`).join('');
-    const cur = activeContractsList.find(c => c.symbol === activeContract);
-    bar.innerHTML = `<span class="contract-label">CONTRACTS:</span>${btns}${cur ? `<span class="ctab-meta">${String(cur.type).toUpperCase()} · ${cur.trades} trades · ${fmtP(cur.total_premium)}</span>` : ''}`;
-  }
-  function selectContract(sym) { activeContract = sym; document.getElementById('qWallContract').textContent = sym; renderContractBar(); loadContractProfile(sym); }
-
-  async function loadContractProfile(sym) {
-    if (profInFlight) return; profInFlight = true;
-    try {
-      const r = await fetchWithTimeout(`/api/otl-profile/${encodeURIComponent(sym)}`, {}, 10000), res = await r.json();
-      if (!res.ok || !res.data || !Array.isArray(res.data.strikes)) return;
-      const d = res.data; let maxCall = -1, maxPut = -1, cw = callWallPrice, pw = putWallPrice;
-      const ref = latestSnapshot ? Number(latestSnapshot.atm_price) : (cmePrice || liveSpot || 3600);
-      for (let i = 0; i < d.strikes.length; i++) {
-        const strike = Number(d.strikes[i]); if (isNaN(strike) || strike >= 8000 || strike < ref - 1500) continue;
-        const cVal = Number(d.call?.[i] || 0), pVal = Number(d.put?.[i] || 0);
-        if (cVal > maxCall) { maxCall = cVal; cw = strike; } if (pVal > maxPut) { maxPut = pVal; pw = strike; }
-      }
-      callWallPrice = cw; putWallPrice = pw;
-      document.getElementById('qWalls').textContent = `CW $${futuresToSpot(cw).toFixed(0)} / PW $${futuresToSpot(pw).toFixed(0)}`;
-      rebuildKeyLevels();
-    } catch (e) {} finally { profInFlight = false; }
-  }
-
-  async function loadSnapshots() {
-    if (snapInFlight) return; snapInFlight = true;
-    try {
-      const r = await fetchWithTimeout('/api/otl-snapshots?hours=1&limit=1', {}, 9000), res = await r.json();
-      const sList = _extractListJS(res?.data, ['snapshots', 'data', 'items', 'results']);
-      const s = sList[0] || (res?.data && res.data.atm_price ? res.data : null);
-      if (!res.ok || !s) return;
-      latestSnapshot = s;
-      const sumValidMap = obj => !obj || typeof obj !== 'object' ? 0 : Object.entries(obj).reduce((acc, [k, v]) => (isNaN(Number(k)) || Number(k) >= 8000) ? acc : acc + (Number(v) || 0), 0);
-      const totalGex = sumValidMap(s.gex_data), gex0 = sumValidMap(s.gex_0dte), netDelta = sumValidMap(s.net_delta_data), delta0 = sumValidMap(s.net_delta_0dte);
-      if (s.gex_data && s.atm_price) {
-        const atm = Number(s.atm_price), entries = Object.entries(s.gex_data).map(([k, v]) => [Number(k), Number(v)]).filter(([k]) => !isNaN(k) && k < 8000 && k > 2500).sort((a, b) => a[0] - b[0]);
-        let bestFlip = null, bestDist = Infinity;
-        for (let i = 1; i < entries.length; i++) {
-          const [p1, g1] = entries[i - 1], [p2, g2] = entries[i];
-          if ((g1 < 0 && g2 > 0) || (g1 > 0 && g2 < 0)) {
-            const flipP = p1 + (p2 - p1) * (Math.abs(g1) / (Math.abs(g1) + Math.abs(g2)));
-            if (Math.abs(flipP - atm) < bestDist) { bestDist = Math.abs(flipP - atm); bestFlip = flipP; }
-          }
+def _normalize_candle(c: dict):
+    if not isinstance(c, dict):
+        return None
+    try:
+        t_raw = float(c.get("time", 0))
+        if t_raw <= 0:
+            return None
+        t_ms = int(t_raw * 1000) if t_raw < 1e12 else int(t_raw)
+        o = float(c.get("open", 0))
+        h = float(c.get("high", o))
+        l = float(c.get("low", o))
+        cl = float(c.get("close", o))
+        vol = float(c.get("vol", c.get("volume", 0)) or 0)
+        bvol = float(c.get("buyVol", c.get("buy_vol", 0)) or 0)
+        if not (math.isfinite(o) and math.isfinite(h) and math.isfinite(l) and math.isfinite(cl)):
+            return None
+        return {
+            "time": t_ms,
+            "open": o,
+            "high": h,
+            "low": l,
+            "close": cl,
+            "vol": max(0.0, vol),
+            "buyVol": max(0.0, min(vol, bvol)) if vol > 0 else 0.0,
         }
-        if (bestFlip !== null) dynamicFlip = bestFlip;
-      }
-      const gp = document.getElementById('gexPill'); gp.textContent = totalGex >= 0 ? 'LONG GAMMA' : 'SHORT GAMMA'; gp.className = 'qpill ' + (totalGex >= 0 ? 'bull' : 'bear');
-      document.getElementById('qGexVals').textContent = `${totalGex.toFixed(0)} / ${gex0.toFixed(0)}`;
-      document.getElementById('qDeltaVals').textContent = `${netDelta >= 0 ? '+' : ''}${netDelta.toFixed(1)} / ${delta0 >= 0 ? '+' : ''}${delta0.toFixed(1)}`;
-      document.getElementById('qAvgIv').textContent = `${(Number(s.avg_iv || 0) * 100).toFixed(2)}% / ±$${Number(s.exp_move || 0).toFixed(2)}`;
-      document.getElementById('qEmPain').textContent = `$${futuresToSpot(Number(s.min_1d || 0)).toFixed(0)}–$${futuresToSpot(Number(s.max_1d || 0)).toFixed(0)} / $${futuresToSpot(Number(s.max_pain || 0)).toFixed(0)}`;
-      rebuildKeyLevels(); updateQuantAnalytics();
-    } catch (e) {} finally { snapInFlight = false; }
-  }
+    except Exception:
+        return None
 
-  function exportCSV() {
-    if (!rawTrades.length) { alert('Kono OTL trade load hoyni ekhono.'); return; }
-    const cols = ['timestamp', 'symbol', 'instrument_class', 'side', 'code', 'strike', 'size', 'premium', 'futures_price', 'spot_eq_price'], lines = [cols.join(',')];
-    rawTrades.forEach(t => {
-      const c = classify(t), fp = getTradeFuturesPrice(t), sp = isNaN(fp) ? '' : futuresToSpot(fp).toFixed(2);
-      lines.push([`"${(t.timestamp||'').toString().replace(/"/g,'""')}"`, `"${(t.symbol||'GC').replace(/"/g,'""')}"`, `"${(t.instrument_class||'').replace(/"/g,'""')}"`, `"${(t.side||'').replace(/"/g,'""')}"`, c.code, t.strike??'', t.size??'', t.premium??'', fp||'', sp].join(','));
-    });
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' }), url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = `gold_otl_flow_${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.csv`;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
-  }
+def _detect_tf_from_candles(candles: list, fallback_tf: str) -> str:
+    if len(candles) >= 2:
+        diffs = []
+        for i in range(1, min(len(candles), 30)):
+            d = abs(candles[i]["time"] - candles[i - 1]["time"])
+            if d > 0:
+                diffs.append(d)
+        if diffs:
+            diffs.sort()
+            med = diffs[len(diffs) // 2]
+            best_tf = min(TF_MS.keys(), key=lambda k: abs(TF_MS[k] - med))
+            if abs(TF_MS[best_tf] - med) <= TF_MS[best_tf] * 0.35:
+                return best_tf
+    return fallback_tf
 
-  function calcDVWAPSeries(candles) {
-    let curDay = '', cumPV = 0, cumV = 0;
-    return candles.map(c => {
-      const day = getBDDayKey(c.time); if (day !== curDay) { curDay = day; cumPV = 0; cumV = 0; }
-      const v = Math.max(c.vol || 0, 0); cumPV += ((c.high + c.low + c.close) / 3) * v; cumV += v;
-      return cumV > 0 ? cumPV / cumV : c.close;
-    });
-  }
-
-  function calcRealizedVol(candles, windowBars, barMinutes) {
-    if (candles.length < windowBars + 2) return null;
-    const slice = candles.slice(-windowBars - 1), rets = [];
-    for (let i = 1; i < slice.length; i++) if (slice[i-1].close > 0 && slice[i].close > 0) rets.push(Math.log(slice[i].close / slice[i-1].close));
-    if (rets.length < 3) return null;
-    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
-    const variance = rets.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / (rets.length - 1);
-    return Math.sqrt(variance * ((365 * 24 * 60) / barMinutes)) * 100;
-  }
-
-  function updateQuantAnalytics() {
-    const tfMinMap = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60 }, barMin = tfMinMap[currentTF] || 1, eo = effOffset();
-    let vwapPos = 'NEUTRAL';
-    if (rawCandles.length > 5) {
-      const adj = rawCandles.map(c => ({ time: c.time, high: c.high + eo, low: c.low + eo, close: c.close + eo, vol: c.vol || 0 }));
-      latestDVWAP = calcDVWAPSeries(adj)[adj.length - 1];
-      const spotNow = liveSpot ?? adj[adj.length - 1].close, dist = spotNow - latestDVWAP; vwapPos = dist >= 0 ? 'ABOVE' : 'BELOW';
-      const dEl = document.getElementById('qVwapDist'); dEl.textContent = `$${latestDVWAP.toFixed(1)} (${dist >= 0 ? '+' : ''}${dist.toFixed(1)})`; dEl.style.color = dist >= 0 ? '#4ade80' : '#f87171';
-      const vp = document.getElementById('vwapPill'); vp.textContent = dist >= 0 ? 'ABOVE VWAP' : 'BELOW VWAP'; vp.className = 'qpill ' + (dist >= 0 ? 'bull' : 'bear');
-      const fRV = v => (v !== null && isFinite(v)) ? `${v.toFixed(1)}%` : '--';
-      document.getElementById('qRVol').textContent = `${fRV(calcRealizedVol(adj, Math.max(4, Math.round(15/barMin)), barMin))} / ${fRV(calcRealizedVol(adj, Math.max(4, Math.round(60/barMin)), barMin))} / ${fRV(calcRealizedVol(adj, Math.min(adj.length-2, Math.max(10, Math.round(1440/barMin))), barMin))}`;
-    }
-    let ntmBias = 'NEUTRAL', mom15 = 0, mom30 = 0, mom60 = 0, optCvd5 = 0;
-    if (rawTrades.length) {
-      const refPrice = cmePrice || (latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3600)), nowMs = Date.now();
-      let ntmBull = 0, ntmBear = 0, callPrem = 0, putPrem = 0;
-      const byCode = { LC: {}, SC: {}, LP: {}, SP: {} };
-      rawTrades.forEach(t => {
-        const prem = Number(t.premium) || 0, lots = Number(t.size) || 0, strike = parseFloat(t.strike || 0), cls = classify(t);
-        const ts = parseOTLTs(t.timestamp), ageMin = isNaN(ts) ? 9999 : (nowMs - ts) / 60000;
-        if (cls.code === 'LC' || cls.code === 'SC') callPrem += prem; else putPrem += prem;
-        if (strike > 0 && strike < 8000) { if (!byCode[cls.code][strike]) byCode[cls.code][strike] = { prem: 0, lots: 0 }; byCode[cls.code][strike].prem += prem; byCode[cls.code][strike].lots += lots; }
-        if (strike > 0 ? Math.abs(strike - refPrice) <= 45 : true) { if (cls.dir > 0) ntmBull += prem; else ntmBear += prem; }
-        if (ageMin <= 5) optCvd5 += cls.dir * prem;
-        if (ageMin <= 15) mom15 += cls.dir * prem;
-        if (ageMin <= 30) mom30 += cls.dir * prem;
-        if (ageMin <= 60) mom60 += cls.dir * prem;
-      });
-      const ntmTotal = ntmBull + ntmBear, bullPct = ntmTotal > 0 ? Math.round((ntmBull / ntmTotal) * 100) : 50;
-      document.getElementById('qNtmSplit').textContent = `${fmtP(ntmBull)} (${bullPct}%) vs ${fmtP(ntmBear)} (${100-bullPct}%)`;
-      document.getElementById('ntmBarBull').style.width = `${bullPct}%`; document.getElementById('ntmBarBear').style.width = `${100-bullPct}%`;
-      if (ntmBull > ntmBear * 1.1) ntmBias = 'BULL'; else if (ntmBear > ntmBull * 1.1) ntmBias = 'BEAR';
-      const np = document.getElementById('ntmPill'); np.textContent = ntmBias; np.className = 'qpill ' + (ntmBias==='BULL'?'bull':(ntmBias==='BEAR'?'bear':''));
-      document.getElementById('qMomentum').textContent = `${fmtSignedP(mom15)} / ${fmtSignedP(mom30)} / ${fmtSignedP(mom60)}`;
-      const ocEl = document.getElementById('qOptCvd'); ocEl.textContent = fmtSignedP(optCvd5); ocEl.style.color = optCvd5 >= 0 ? '#4ade80' : '#f87171';
-      const pcRatio = callPrem > 0 ? (putPrem / callPrem) : 0;
-      const pcEl = document.getElementById('pcPill'); pcEl.textContent = `P/C ${pcRatio.toFixed(2)}`; pcEl.className = 'qpill ' + (pcRatio>1.2?'bear':(pcRatio<0.8?'bull':''));
-      const topOf = obj => { const ent = Object.entries(obj).sort((a,b)=>b[1].prem-a[1].prem)[0]; return ent ? `$${Number(ent[0]).toFixed(0)} (${fmtP(ent[1].prem)}${ent[1].lots>0?` | ${Math.round(ent[1].lots)}L`:''})` : '--'; };
-      document.getElementById('qTopCalls').textContent = `${topOf(byCode.LC)} | ${topOf(byCode.SC)}`;
-      document.getElementById('qTopPuts').textContent = `${topOf(byCode.LP)} | ${topOf(byCode.SP)}`;
-    }
-    const gexTxt = document.getElementById('gexPill').textContent, isShortGamma = gexTxt === 'SHORT GAMMA';
-    const cwTxt = `$${futuresToSpot(callWallPrice).toFixed(0)}`, pwTxt = `$${futuresToSpot(putWallPrice).toFixed(0)}`;
-    const planTxt = isShortGamma ? `Plan: Short Gamma — Fade CW ${cwTxt} | Buy dips PW ${pwTxt}` : (gexTxt === 'LONG GAMMA' ? `Plan: Long Gamma — Buy PW ${pwTxt} | Fade CW ${cwTxt}` : '');
-    const gateBar = document.getElementById('gateBar'), gateTitle = document.getElementById('gateTitle'), gateDetail = document.getElementById('gateDetail');
-    const momDir = (mom15 >= 0 && mom30 >= 0) ? 'BULL' : ((mom15 < 0 && mom30 < 0) ? 'BEAR' : 'MIXED');
-    if (!rawTrades.length || vwapPos === 'NEUTRAL') { gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: WAITING FOR DATA'; gateDetail.textContent = 'Waiting for live D-VWAP & OTL flow ticks...'; }
-    else if (vwapPos === 'ABOVE' && ntmBias === 'BULL' && momDir === 'BULL') { gateBar.className = 'gate-bar bull mono'; gateTitle.textContent = 'GATE: BULLISH ALIGNED (BUY BIAS)'; gateDetail.textContent = `Spot ABOVE D-VWAP + NTM BULL · ${planTxt}`; }
-    else if (vwapPos === 'BELOW' && ntmBias === 'BEAR' && momDir === 'BEAR') { gateBar.className = 'gate-bar bear mono'; gateTitle.textContent = 'GATE: BEARISH ALIGNED (SELL BIAS)'; gateDetail.textContent = `Spot BELOW D-VWAP + NTM BEAR · ${planTxt}`; }
-    else { gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: NO ENTRY (CONFLICT)'; gateDetail.textContent = `Spot ${vwapPos} D-VWAP · Mom ${momDir} · NTM ${ntmBias}${planTxt ? ' · ' + planTxt : ''}`; }
-    updateTradePlanStrip();
-  }
-
-  async function loadKlines(forceTF = false) {
-    if (isLoadingKlines && !forceTF) return;
-    isLoadingKlines = true;
-    const reqTF = currentTF;
-    const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
-    try {
-      const url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=5000&count=5000&all=1`;
-      const r = await fetchWithTimeout(url, { cache: 'no-store' }, 6000);
-      const d = await r.json();
-      if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
-        dot.className = 'dot err';
-        txt.textContent = 'Waiting MT4 Candles...';
-        return;
-      }
-
-      const incoming = d.candles.map(c => ({
-        time: Number(c.time),
-        open: parseFloat(c.open),
-        high: parseFloat(c.high),
-        low: parseFloat(c.low),
-        close: parseFloat(c.close),
-        vol: parseFloat(c.vol) || 0,
-        buyVol: parseFloat(c.buyVol) || 0
-      })).filter(c => c.time > 0 && isFinite(c.close));
-
-      if (!incoming.length) return;
-
-      let isNativeTF = true;
-      if (reqTF !== '1m' && incoming.length >= 2) {
-        const diffMs = Math.abs(incoming[1].time - incoming[0].time);
-        const expectedMs = TF_MS[reqTF] || 60000;
-        if (diffMs < expectedMs * 0.8) {
-          isNativeTF = false;
-        }
-      }
-
-      if (isNativeTF) {
-        if (!candlesByTF[reqTF]) candlesByTF[reqTF] = new Map();
-        const tfMap = candlesByTF[reqTF];
-        incoming.forEach(c => tfMap.set(c.time, c));
-        if (reqTF === '1m') {
-          baseMT4Candles = Array.from(tfMap.values()).sort((a, b) => a.time - b.time);
-        }
-      } else {
-        incoming.forEach(c => candlesByTF['1m'].set(c.time, c));
-        baseMT4Candles = Array.from(candlesByTF['1m'].values()).sort((a, b) => a.time - b.time);
-      }
-
-      mt4SymbolName = d.symbol || 'XAUUSD';
-      if (reqTF === currentTF) {
-        applyTimeframeCandles();
-      }
-    } catch (e) {
-      dot.className = 'dot err';
-      txt.textContent = 'MT4 Feed Error';
-    } finally {
-      isLoadingKlines = false;
-    }
-  }
-
-  async function updateSpotOffset() {
-    if (offsetInFlight) return; offsetInFlight = true;
-    try {
-      if (rawCandles.length) {
-        latestRawPrice = rawCandles[rawCandles.length - 1].close;
-        liveSpot = latestRawPrice + effOffset();
-        updateOffsetBadge();
-        updateAutoBasisFromOTL();
-        rebuildKeyLevels();
-        updateKPIPriceDisplay(liveSpot, false);
-      }
-    } finally { offsetInFlight = false; }
-  }
-
-  async function loadCME() {
-    if (cmeInFlight) return; cmeInFlight = true;
-    try {
-      const r = await fetchWithTimeout('/api/cme-gold', {}, 8000), d = await r.json();
-      if (d.ok && d.price) { cmePrice = Number(d.price); document.getElementById('kpiCme').textContent = '$' + cmePrice.toFixed(2); updateBasis(); rebuildKeyLevels(); updateQuantAnalytics(); }
-      else document.getElementById('kpiCmeSub').textContent = 'CME unavailable';
-    } catch (e) { document.getElementById('kpiCmeSub').textContent = 'CME Offline'; } finally { cmeInFlight = false; }
-  }
-
-  async function loadOTL() {
-    if (otlInFlight) return; otlInFlight = true;
-    const dot = document.getElementById('syncDot'), txt = document.getElementById('syncText');
-    try {
-      const r = await fetchWithTimeout('/api/otl-bubbles', {}, 8000), d = await r.json();
-      if (!d.ok) { dot.classList.add('err'); txt.textContent = d.error || 'OTL Error'; return; }
-      dot.classList.remove('err'); rawTrades = _extractListJS(d.trades, ['trades', 'data', 'results', 'items']); txt.textContent = `OTL ${rawTrades.length}`;
-      updateAutoBasisFromOTL();
-      let buy = 0, sell = 0, hedge = 0;
-      rawTrades.forEach(t => { const p = Number(t.premium)||0, g = classify(t).group; if (g==='BUY') buy+=p; else if (g==='SELL') sell+=p; else hedge+=p; });
-      document.getElementById('kpiFlow').textContent = fmtP(buy + sell + hedge);
-      document.getElementById('kpiFlowSub').textContent = `Buy ${fmtP(buy)} · Sell ${fmtP(sell)} · Hdg ${fmtP(hedge)}`;
-      if (buy + sell > 0) { document.getElementById('barBull').style.width = ((buy/(buy+sell))*100).toFixed(1)+'%'; document.getElementById('barBear').style.width = ((sell/(buy+sell))*100).toFixed(1)+'%'; }
-      updateBasis(); rebuildKeyLevels(); updateQuantAnalytics(); scheduleDraw();
-    } catch (e) { dot.classList.add('err'); txt.textContent = 'OTL Offline'; } finally { otlInFlight = false; }
-  }
-
-  function drawPill(ctx, text, x, y, bg, border, textColor, align = 'left', padX = 5, h = 14) {
-    ctx.font = 'bold 9.5px Consolas, monospace';
-    const w = ctx.measureText(text).width + padX * 2;
-    const rx = align === 'center' ? x - w / 2 : (align === 'right' ? x - w : x);
-    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(rx, y - h / 2, w, h, 2); ctx.fill();
-    if (border) { ctx.strokeStyle = border; ctx.lineWidth = 1; ctx.stroke(); }
-    ctx.fillStyle = textColor; ctx.textAlign = 'left'; ctx.fillText(text, rx + padX, y + 3.2);
-    return w;
-  }
-
-  function layoutRightLabels(labels, minY, maxY, blockZone, minGap = 16) {
-    if (!labels.length) return [];
-    const items = labels.map(l => ({ ...l, drawY: Math.max(minY, Math.min(maxY, l.idealY)) })).sort((a, b) => a.drawY - b.drawY);
-    for (let i = 1; i < items.length; i++) if (items[i].drawY - items[i-1].drawY < minGap) items[i].drawY = items[i-1].drawY + minGap;
-    if (items[items.length-1].drawY > maxY) { items[items.length-1].drawY = maxY; for (let i = items.length-2; i >= 0; i--) if (items[i+1].drawY - items[i].drawY < minGap) items[i].drawY = Math.max(minY, items[i+1].drawY - minGap); }
-    if (blockZone !== null) {
-      const pad = 15;
-      for (let i = 0; i < items.length; i++) if (Math.abs(items[i].drawY - blockZone) < pad) items[i].drawY = (items[i].idealY <= blockZone) ? Math.max(minY, blockZone - pad) : Math.min(maxY, blockZone + pad);
-      items.sort((a,b)=>a.drawY-b.drawY);
-      for (let i = 1; i < items.length; i++) if (items[i].drawY - items[i-1].drawY < minGap) items[i].drawY = items[i-1].drawY + minGap;
-    }
-    return items;
-  }
-
-  function splashRadius(prem) { return Math.max(4.5, Math.min(20, Math.sqrt(Math.max(prem, 0) / 800000) * 18)); }
-
-  function ensureBaseCache(eo) {
-    const prevLen = rawCandles.length - 1, key = `${currentTF}|${closedVersion}|${prevLen}|${rawCandles[0]?.time||0}|${rawCandles[prevLen]?.time||0}`;
-    if (baseCache && baseCache.key === key && Math.abs(baseCache.eo - eo) < 0.05) return baseCache;
-    const k9 = 2/10, k21 = 2/22, list = [], closedCloses = [];
-    let prevE9 = null, prevE21 = null, prevCloseAdj = null, curDay = '', cumPV = 0, cumV = 0, cvd = 0, totalBuy = 0, totalSell = 0, smaSum = 0;
-    for (let i = 0; i < prevLen; i++) {
-      const c = rawCandles[i]; let o = c.open+eo, h = c.high+eo, l = c.low+eo; const cl = c.close+eo;
-      if (currentTF === '1m' && prevCloseAdj !== null && Math.abs(o - prevCloseAdj) <= 1.50) { o = prevCloseAdj; if (o > h) h = o; if (o < l) l = o; }
-      prevCloseAdj = cl;
-      const vol = c.vol||0, bVol = Math.min(vol, Math.max(0, c.buyVol||0)), sVol = Math.max(0, vol-bVol), delta = bVol-sVol;
-      cvd += delta; totalBuy += bVol; totalSell += sVol;
-      prevE9 = i===0?cl:(cl*k9+prevE9*(1-k9)); prevE21 = i===0?cl:(cl*k21+prevE21*(1-k21));
-      closedCloses.push(cl); smaSum += cl; if (i>=200) smaSum -= closedCloses[i-200];
-      const day = getBDDayKey(c.time); if (day !== curDay) { curDay = day; cumPV = 0; cumV = 0; }
-      cumPV += ((h+l+cl)/3)*Math.max(vol,0); cumV += Math.max(vol,0);
-      list.push({ time: c.time, open: o, high: h, low: l, close: cl, ema9: prevE9, ema21: prevE21, sma200: i>=199?smaSum/200:null, dvwap: cumV>0?cumPV/cumV:cl, vol, buyVol: bVol, sellVol: sVol, delta, cvd });
-    }
-    let sma199Sum = 0; if (prevLen >= 199) for (let i = prevLen-199; i < prevLen; i++) sma199Sum += closedCloses[i];
-    baseCache = { key, eo, list, prevE9, prevE21, prevCloseAdj, sma199Sum, curDay, cumPV, cumV, cvd, totalBuy, totalSell };
-    return baseCache;
-  }
-
-  function buildAllCandlesFast(eo) {
-    const base = ensureBaseCache(eo), last = rawCandles[rawCandles.length - 1];
-    let o = last.open+eo, h = last.high+eo, l = last.low+eo; const cl = last.close+eo;
-    if (currentTF === '1m' && base.prevCloseAdj !== null && Math.abs(o - base.prevCloseAdj) <= 1.50) { o = base.prevCloseAdj; if (o>h) h=o; if (o<l) l=o; }
-    const vol = last.vol||0, bVol = Math.min(vol, Math.max(0, last.buyVol||0)), sVol = Math.max(0, vol-bVol), delta = bVol-sVol;
-    const day = getBDDayKey(last.time), cPV = (day===base.curDay?base.cumPV:0)+((h+l+cl)/3)*Math.max(vol,0), cV = (day===base.curDay?base.cumV:0)+Math.max(vol,0);
-    return { baseList: base.list, latest: { time: last.time, open: o, high: h, low: l, close: cl, ema9: base.prevE9===null?cl:(cl*(2/10)+base.prevE9*(1-2/10)), ema21: base.prevE21===null?cl:(cl*(2/22)+base.prevE21*(1-2/22)), sma200: rawCandles.length>=200?(base.sma199Sum+cl)/200:null, dvwap: cV>0?cPV/cV:cl, vol, buyVol: bVol, sellVol: sVol, delta, cvd: base.cvd+delta }, totalCount: base.list.length+1, totalBuy: base.totalBuy+bVol, totalSell: base.totalSell+sVol, cvd: base.cvd+delta };
-  }
-  function getCandleAt(pack, idx) { return idx === pack.baseList.length ? pack.latest : pack.baseList[idx]; }
-
-  function drawInstitutionalHUD(ctx, W, PAD_T) {
-    if (!OPTS.hud) return;
-    const boxW = 248, x = W - PAD_R - boxW - 10, y = PAD_T + 10;
-    const lines = [
-      { t: 'INSTITUTIONAL QUANT COCKPIT', c: '#fbbf24', b: true },
-      { t: `GEX: ${document.getElementById('gexPill').textContent} (${document.getElementById('qGexVals').textContent})`, c: '#e2e8f0' },
-      { t: `Dealer Δ: ${document.getElementById('qDeltaVals').textContent}`, c: '#38bdf8' },
-      { t: `Walls (${activeContract}): ${document.getElementById('qWalls').textContent}`, c: '#fde047' },
-      { t: `Gamma Flip: $${futuresToSpot(dynamicFlip).toFixed(2)}`, c: '#fb7185' },
-      { t: `V-Flip: ${vannaFlipPrice !== null ? '$' + futuresToSpot(vannaFlipPrice).toFixed(1) : '--'} · V-Mag: $${futuresToSpot(vannaMagnetPrice).toFixed(0)}`, c: '#22d3ee' },
-      { t: `Charm Pin: $${futuresToSpot(charmPinPrice).toFixed(0)}`, c: '#fb923c' },
-      { t: `NTM: ${document.getElementById('ntmPill').textContent} · ${document.getElementById('qNtmSplit').textContent}`, c: '#a7f3d0' },
-      { t: `Opt CVD(5m): ${document.getElementById('qOptCvd').textContent} · ${document.getElementById('pcPill').textContent}`, c: '#c084fc' },
-      { t: `D-VWAP: ${document.getElementById('qVwapDist').textContent}`, c: '#f8fafc' },
-      { t: `1D EM/Pain: ${document.getElementById('qEmPain').textContent}`, c: '#fbbf24' },
-      { t: `Basis: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, c: '#4ade80' }
-    ];
-    const h = lines.length * 14 + 14;
-    ctx.save();
-    ctx.fillStyle = 'rgba(3, 7, 15, 0.80)'; ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.roundRect(x, y, boxW, h, 5); ctx.fill(); ctx.stroke();
-    lines.forEach((l, i) => {
-      ctx.font = l.b ? 'bold 9.5px Consolas, monospace' : '9px Consolas, monospace';
-      ctx.fillStyle = l.c; ctx.textAlign = 'left'; ctx.fillText(l.t, x + 9, y + 14 + i * 14);
-    });
-    ctx.restore();
-  }
-
-  function draw() {
-    const cv = document.getElementById('chartCanvas'), dpr = window.devicePixelRatio || 1, rect = cv.getBoundingClientRect();
-    const tw = Math.round(rect.width * dpr), th = Math.round(rect.height * dpr);
-    if (cv.width !== tw || cv.height !== th) { cv.width = tw; cv.height = th; }
-    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const W = rect.width, H = rect.height;
-    ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, H);
-    plottedBubbles = []; plottedCandles = [];
-    if (!rawCandles.length) { ctx.fillStyle = '#facc15'; ctx.font = '12px Consolas, monospace'; ctx.fillText('WAITING FOR MT4 CANDLES (/api/mt4-candles)...', 24, H / 2); return; }
-
-    const eo = effOffset(), pack = buildAllCandlesFast(eo), latest = pack.latest, totalLen = pack.totalCount;
-    latestDVWAP = latest.dvwap;
-    const kd = document.getElementById('kpiDelta'); kd.textContent = (latest.delta >= 0 ? '+' : '') + latest.delta.toFixed(2); kd.className = 'kpi-val mono ' + (latest.delta >= 0 ? 'green' : 'red');
-    document.getElementById('kpiCvdSub').textContent = `CVD: ${pack.cvd >= 0 ? '+' : ''}${pack.cvd.toFixed(2)} · Vol: ${latest.vol.toFixed(2)}`;
-    document.getElementById('statBuyVol').textContent = pack.totalBuy.toFixed(2);
-    document.getElementById('statSellVol').textContent = pack.totalSell.toFixed(2);
-
-    const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H, subTop = PAD_T + mainH + GAP_H;
-
-    barStep = Math.max(MIN_BAR_STEP, Math.min(MAX_BAR_STEP, barStep));
-    const stepX = barStep;
-    const count = Math.max(10, Math.floor(plotW / stepX));
-    const rightMarginPx = 64;
-    const maxPanLeft = Math.max(0, totalLen - 2);
-    const maxPanRight = Math.max(2, Math.floor(count * 0.40));
-    viewOffset = Math.max(-maxPanRight, Math.min(maxPanLeft, Math.round(viewOffset)));
-
-    const rightBarIdx = totalLen - 1 - viewOffset;
-    const leftBarIdx = rightBarIdx - count + 1;
-    const visStart = Math.max(0, leftBarIdx);
-    const visEnd = Math.min(totalLen, rightBarIdx + 1);
-    const candles = [];
-    for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
-
-    const rightAnchorX = W - PAD_R - rightMarginPx;
-    const toXGlobal = g => rightAnchorX - (rightBarIdx - g) * stepX;
-
-    const viewInfoEl = document.getElementById('viewInfo');
-    viewInfoEl.textContent = (viewOffset <= 0 ? `LIVE ${currentTF.toUpperCase()} (${candles.length}/${totalLen}) · STEP ${stepX.toFixed(1)}px` : `PAN -${viewOffset} (${candles.length}/${totalLen}) · STEP ${stepX.toFixed(1)}px`);
-    viewInfoEl.style.color = viewOffset <= 0 ? '#a3ff12' : '#fbbf24';
-
-    let cMin = Infinity, cMax = -Infinity;
-    candles.forEach(c => { if (c.low < cMin) cMin = c.low; if (c.high > cMax) cMax = c.high; });
-    if (!isFinite(cMin)) { cMin = latest.low - 5; cMax = latest.high + 5; }
-
-    if (OPTS.levels && KEY_LEVELS.length) {
-      const refSpot = latest.close;
-      KEY_LEVELS.forEach(lvl => {
-        if (!lvl.isSpot && isFinite(lvl.price) && Math.abs(lvl.price - refSpot) <= 45) {
-          if (lvl.price < cMin) cMin = lvl.price;
-          if (lvl.price > cMax) cMax = lvl.price;
-        }
-      });
-    }
-
-    const padPrice = Math.max(3.0, cMax - cMin) * 0.12;
-    const baseMid = (cMin - padPrice + cMax + padPrice) / 2, baseSpan = Math.max(1.0, (cMax + padPrice) - (cMin - padPrice));
-    lastBaseSpan = baseSpan;
-    const effSpan = baseSpan * priceZoom, effMid = baseMid + pricePan, minP = effMid - effSpan / 2, maxP = effMid + effSpan / 2;
-    const toY = pr => PAD_T + ((maxP - pr) / Math.max(maxP - minP, 0.01)) * mainH;
-    const curPrice = latest.close, curY = (curPrice >= minP && curPrice <= maxP) ? toY(curPrice) : null;
-
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-    ctx.setLineDash([2, 4]);
-    ctx.fillStyle = '#facc15';
-    ctx.font = '10.5px Consolas, monospace';
-
-    const rawStep = (maxP - minP) / 8;
-    let niceStep = 1;
-    if (rawStep <= 0.25) niceStep = 0.25;
-    else if (rawStep <= 0.5) niceStep = 0.5;
-    else if (rawStep <= 1) niceStep = 1;
-    else if (rawStep <= 2) niceStep = 2;
-    else if (rawStep <= 5) niceStep = 5;
-    else if (rawStep <= 10) niceStep = 10;
-    else niceStep = Math.ceil(rawStep / 5) * 5;
-
-    const firstTick = Math.ceil(minP / niceStep) * niceStep;
-    for (let p = firstTick; p <= maxP; p += niceStep) {
-      const y = toY(p);
-      if (y < PAD_T + 8 || y > PAD_T + mainH - 8) continue;
-      ctx.beginPath();
-      ctx.moveTo(PAD_L, y);
-      ctx.lineTo(W - PAD_R, y);
-      ctx.stroke();
-      if (!(curY !== null && Math.abs(y - curY) < 13)) {
-        ctx.fillText(p.toFixed(2), W - PAD_R + 8, y + 3.5);
-      }
-    }
-    ctx.restore();
-
-    const rightLabels = [];
-    ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
-
-    // FP Markets MT4 Volume Profile / MarketProfile Renderer
-    if (OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
-      ctx.save();
-      const mqlColorToHex = (c) => {
-        const n = Number(c);
-        if (!isFinite(n) || n < 0) return '#00bcd4';
-        const r = n & 0xff, g = (n >> 8) & 0xff, b = (n >> 16) & 0xff;
-        return `rgb(${r},${g},${b})`;
-      };
-
-      const vpObjs = clusterDeltaObjects.filter(obj => {
-        const nm = String(obj.name || '').toLowerCase();
-        return nm.includes('profile') || nm.includes('mp_') || nm.includes('vp') || nm.includes('volume') || nm.includes('poc');
-      });
-
-      const listToDraw = vpObjs.length ? vpObjs : clusterDeltaObjects;
-      const barMsAxis = TF_MS[currentTF] || 60000;
-
-      listToDraw.forEach(obj => {
-        const p1 = Number(obj.price);
-        const p2 = Number(obj.price2 || p1);
-        if (!isFinite(p1) || p1 <= 0) return;
-
-        const prTop = Math.max(p1, p2);
-        const prBot = Math.min(p1, p2);
-        if (prBot > maxP || prTop < minP) return;
-
-        const y1 = toY(prTop);
-        const y2 = toY(prBot);
-        const rectH = Math.max(2, Math.abs(y2 - y1));
-        const col = mqlColorToHex(obj.color);
-
-        const t1Raw = Number(obj.time || 0);
-        const t2Raw = Number(obj.time2 || obj.time || 0);
-        const t1Ms = t1Raw * (t1Raw > 0 && t1Raw < 1e12 ? 1000 : 1);
-        const t2Ms = t2Raw * (t2Raw > 0 && t2Raw < 1e12 ? 1000 : 1);
-
-        if (t1Ms > 0 && t2Ms > t1Ms) {
-          const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
-          const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
-          if (i1 >= 0 && i2 >= 0) {
-            const x1 = toXGlobal(i1);
-            const x2 = toXGlobal(i2);
-            const w = Math.max(3, Math.abs(x2 - x1));
-            ctx.globalAlpha = String(obj.name || '').toLowerCase().includes('poc') ? 0.85 : 0.42;
-            ctx.fillStyle = col;
-            ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2) - (rectH <= 2 ? 1 : 0), w, rectH);
-            return;
-          }
-        }
-
-        // Fallback: right-side bar when time2 is missing
-        ctx.globalAlpha = 0.55;
-        ctx.fillStyle = col;
-        ctx.fillRect(W - PAD_R - 46, Math.min(y1, y2) - 1, 44, Math.max(2, rectH));
-      });
-      ctx.restore();
-    }
-
-    if (OPTS.profile && totalLen > 0) {
-      const vpType = document.getElementById('vpType').value;
-      const vpRowNum = parseInt(document.getElementById('vpRows').value, 10) || 70;
-      const vpScope = document.getElementById('vpScope').value || 'sessions';
-      if (vpScope === 'sessions') {
-        const allC = pack.baseList.concat(latest);
-        const sessDefs = [
-          { key: 'ASIA', label: 'ASIA', anchor: '#38bdf8', va: '#00d8e6', out: '#475569', poc: '#ff2e2e', check: h => h >= 6 && h < 14 },
-          { key: 'LDN',  label: 'LDN',  anchor: '#facc15', va: '#0ea5e9', out: '#4b5563', poc: '#facc15', check: h => h >= 14 && h < 19 },
-          { key: 'NY',   label: 'NY',   anchor: '#4ade80', va: '#22d3ee', out: '#334155', poc: '#ff5722', check: h => h >= 19 || h < 6 }
-        ];
-        const groups = {};
-        allC.forEach((c, idx) => {
-          const d = new Date(c.time + BD_OFFSET_MS), h = d.getUTCHours();
-          let dayKey = getBDDayKey(c.time); if (h < 6) dayKey = new Date(c.time + BD_OFFSET_MS - 86400000).toISOString().slice(0, 10);
-          const sd = sessDefs.find(s => s.check(h)), gKey = `${dayKey}|${sd.key}`;
-          if (!groups[gKey]) groups[gKey] = { def: sd, startIdx: idx, endIdx: idx, candles: [] };
-          groups[gKey].endIdx = idx; groups[gKey].candles.push(c);
-        });
-        Object.values(groups).forEach(g => {
-          if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 2) return;
-          const xStart = toXGlobal(g.startIdx), xEnd = toXGlobal(g.endIdx), trueSessW = Math.max(24, xEnd - xStart), maxBarW = Math.min(110, trueSessW * 0.42);
-          const lo = Math.min(...g.candles.map(c=>c.low)), hi = Math.max(...g.candles.map(c=>c.high));
-          const rowsCount = Math.min(60, Math.max(28, vpRowNum)), step = Math.max(0.4, hi-lo) / rowsCount;
-          const rows = Array.from({ length: rowsCount }, (_, i) => ({ idx: i, pMid: lo + (i + 0.5) * step, vol: 0, buyVol: 0, sellVol: 0 }));
-          g.candles.forEach(c => {
-            const iS = Math.max(0, Math.min(rowsCount-1, Math.floor((c.low-lo)/step))), iE = Math.max(iS, Math.min(rowsCount-1, Math.floor((c.high-lo)/step)));
-            const span = iE-iS+1, cVol = Math.max(0, c.vol||0), cBuy = Math.min(cVol, Math.max(0, c.buyVol||0));
-            for (let i = iS; i <= iE; i++) { rows[i].vol += cVol/span; rows[i].buyVol += cBuy/span; rows[i].sellVol += Math.max(0, cVol-cBuy)/span; }
-          });
-          const totalVol = rows.reduce((s, r) => s + r.vol, 0); let pocIdx = 0, maxVol = 0.0001;
-          rows.forEach((r, i) => { if (r.vol > maxVol) { maxVol = r.vol; pocIdx = i; } });
-          let vaSum = rows[pocIdx].vol, lowIdx = pocIdx, highIdx = pocIdx;
-          while (vaSum < totalVol * 0.70 && (lowIdx > 0 || highIdx < rowsCount - 1)) {
-            if ((highIdx<rowsCount-1?rows[highIdx+1].vol:-1) >= (lowIdx>0?rows[lowIdx-1].vol:-1)) { highIdx++; vaSum += rows[highIdx].vol; } else { lowIdx--; vaSum += rows[lowIdx].vol; }
-          }
-          ctx.save();
-          ctx.strokeStyle = g.def.anchor; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(xStart, PAD_T); ctx.lineTo(xStart, PAD_T + mainH); ctx.stroke();
-          ctx.fillStyle = g.def.anchor; ctx.globalAlpha = 0.03; ctx.fillRect(xStart, PAD_T, xEnd - xStart, mainH);
-          ctx.globalAlpha = 0.9; ctx.font = 'bold 9.5px Consolas, monospace'; ctx.fillText(g.def.label, xStart + 5, PAD_T + 12);
-          rows.forEach(r => {
-            const yC = toY(r.pMid); if (yC < PAD_T || yC > PAD_T + mainH) return;
-            const bH = Math.max(1.6, Math.min(4.2, (step / Math.max(maxP - minP, 0.01)) * mainH * 0.78));
-            const wTotal = (r.vol / maxVol) * maxBarW; if (wTotal < 1) return;
-            const inVA = r.idx >= lowIdx && r.idx <= highIdx;
-            if (vpType === 'askbid') {
-              ctx.globalAlpha = inVA ? 0.65 : 0.25;
-              const wB = (r.buyVol / maxVol) * maxBarW, wS = (r.sellVol / maxVol) * maxBarW;
-              ctx.fillStyle = '#00e5ff'; ctx.fillRect(xStart, yC - bH / 2, wB, bH);
-              ctx.fillStyle = '#ff3b30'; ctx.fillRect(xStart + wB, yC - bH / 2, wS, bH);
-            } else {
-              ctx.globalAlpha = r.idx === pocIdx ? 0.88 : (inVA ? 0.42 : 0.20);
-              ctx.fillStyle = r.idx === pocIdx ? g.def.poc : (inVA ? g.def.va : g.def.out);
-              ctx.fillRect(xStart, yC - bH / 2, wTotal, bH);
+def _resample_candles(m1_list: list, target_tf: str) -> list:
+    bar_ms = TF_MS.get(target_tf, 60_000)
+    if bar_ms <= 60_000 or not m1_list:
+        return list(m1_list)
+    buckets = {}
+    for c in m1_list:
+        bt = (c["time"] // bar_ms) * bar_ms
+        b = buckets.get(bt)
+        if b is None:
+            buckets[bt] = {
+                "time": bt,
+                "open": c["open"],
+                "high": c["high"],
+                "low": c["low"],
+                "close": c["close"],
+                "vol": c["vol"],
+                "buyVol": c["buyVol"],
             }
-          });
-          ctx.restore();
-        });
-      }
-    }
+        else:
+            if c["high"] > b["high"]:
+                b["high"] = c["high"]
+            if c["low"] < b["low"]:
+                b["low"] = c["low"]
+            b["close"] = c["close"]
+            b["vol"] += c["vol"]
+            b["buyVol"] += c["buyVol"]
+    return sorted(buckets.values(), key=lambda x: x["time"])
 
-    if (lockedPlan.buy && lockedPlan.buy.entryHigh >= minP && lockedPlan.buy.entryLow <= maxP) {
-      ctx.fillStyle = 'rgba(34,197,94,0.09)';
-      ctx.fillRect(PAD_L, toY(lockedPlan.buy.entryHigh), plotW, Math.max(6, toY(lockedPlan.buy.entryLow) - toY(lockedPlan.buy.entryHigh)));
-    }
-    if (lockedPlan.sell && lockedPlan.sell.entryHigh >= minP && lockedPlan.sell.entryLow <= maxP) {
-      ctx.fillStyle = 'rgba(239,68,68,0.09)';
-      ctx.fillRect(PAD_L, toY(lockedPlan.sell.entryHigh), plotW, Math.max(6, toY(lockedPlan.sell.entryLow) - toY(lockedPlan.sell.entryHigh)));
-    }
-
-    if (OPTS.levels) {
-      KEY_LEVELS.forEach(lvl => {
-        if (lvl.isSpot || lvl.price < minP || lvl.price > maxP) return;
-        const y = toY(lvl.price);
-        ctx.save(); ctx.setLineDash(lvl.dash); ctx.strokeStyle = lvl.color; ctx.lineWidth = 1.05; ctx.globalAlpha = 0.85;
-        ctx.beginPath(); ctx.moveTo(PAD_L, y); ctx.lineTo(W - PAD_R, y); ctx.stroke(); ctx.restore();
-        rightLabels.push({ text: `${lvl.short} $${lvl.price.toFixed(1)}`, idealY: y, bg: 'rgba(0,0,0,0.92)', border: lvl.color, col: lvl.color, h: 14 });
-      });
-    }
-
-    if (OPTS.vwap && candles.length > 1) {
-      ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.45; ctx.beginPath();
-      candles.forEach((c, i) => { const x = toXGlobal(visStart+i), y = toY(c.dvwap); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
-    }
-    if (OPTS.sma200 && candles.length > 1) {
-      ctx.save(); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.85; ctx.beginPath(); let started = false;
-      candles.forEach((c, i) => { if (c.sma200===null) return; const x=toXGlobal(visStart+i), y=toY(c.sma200); if (!started) { ctx.moveTo(x,y); started=true; } else ctx.lineTo(x,y); });
-      if (started) ctx.stroke(); ctx.restore();
-    }
-    if (OPTS.ema && candles.length > 1) {
-      ctx.save(); ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 1.25; ctx.beginPath();
-      candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema9); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke();
-      ctx.strokeStyle = '#fbbf24'; ctx.beginPath();
-      candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
-    }
-
-    let bodyW = Math.max(1, Math.min(26, Math.round(stepX * 0.76)));
-    if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
-    const halfBody = Math.floor(bodyW / 2);
-    candles.forEach((c, i) => {
-      const xInt = Math.round(toXGlobal(visStart + i)), cx = xInt + 0.5, yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
-      const col = c.close >= c.open ? '#00e600' : '#ff1a1a';
-      ctx.strokeStyle = col; ctx.lineWidth = 1.1;
-      ctx.beginPath(); ctx.moveTo(cx, Math.round(yH)); ctx.lineTo(cx, Math.round(yL)); ctx.stroke();
-      ctx.fillStyle = col;
-      ctx.fillRect(xInt - halfBody, Math.round(Math.min(yO, yC)), bodyW, Math.max(2, Math.round(Math.abs(yC - yO))));
-      plottedCandles.push({ cx, halfW: Math.max(3, stepX * 0.5), candle: c });
-    });
-
-    if (OPTS.otlZone) {
-      const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
-      const minPrem = Number(document.getElementById('minPrem').value) || 0;
-      const ff = document.getElementById('flowFilter').value;
-      const bins = {};
-      rawTrades.forEach(t => {
-        const prem = Number(t.premium) || 0, pr = futuresToSpot(getTradeFuturesPrice(t));
-        if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
-        const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
-        const key = Math.floor(pr / binSize) * binSize;
-        if (!bins[key]) bins[key] = { price: key, buy: 0, sell: 0, hedge: 0, total: 0 };
-        if (grp === 'BUY') bins[key].buy += prem; else if (grp === 'SELL') bins[key].sell += prem; else bins[key].hedge += prem;
-        bins[key].total += prem;
-      });
-      const binList = Object.values(bins), maxTotal = Math.max(...binList.map(b => b.total), 1);
-      const maxBarW = Math.min(54, plotW * 0.065);
-      binList.forEach(b => {
-        const yTop = toY(b.price + binSize) + 1, yBot = toY(b.price) - 1, h = Math.max(4, yBot - yTop);
-        let xCur = PAD_L;
-        const wB = (b.buy / maxTotal) * maxBarW, wS = (b.sell / maxTotal) * maxBarW, wH = (b.hedge / maxTotal) * maxBarW;
-        if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.58)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
-        if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.58)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
-        if (wH > 0.5) { ctx.fillStyle = 'rgba(37,99,235,0.62)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
-        if (h >= 10 && b.total >= maxTotal * 0.30) {
-          const delta = b.buy - b.sell, totTxt = fmtCompactK(b.total), delTxt = `(${fmtSignedCompactK(delta)})`;
-          ctx.font = 'bold 8px Consolas, monospace'; const ty = yTop + h / 2 + 2.5;
-          ctx.fillStyle = '#f8fafc'; ctx.fillText(totTxt, xCur + 2, ty);
-          const twTot = ctx.measureText(totTxt).width;
-          ctx.fillStyle = delta > 0 ? '#4ade80' : (delta < 0 ? '#f87171' : '#fbbf24');
-          ctx.fillText(delTxt, xCur + 4 + twTot, ty);
+def _save_mt4_history(force: bool = False):
+    global _last_mt4_disk_save
+    now = time.time()
+    if not force and (now - _last_mt4_disk_save < 15.0):
+        return
+    _last_mt4_disk_save = now
+    tmp = f"{MT4_HISTORY_FILE}.tmp"
+    try:
+        payload = {
+            "symbol": MT4_META["symbol"],
+            "updated_at": MT4_META["updated_at"],
+            "by_tf": {
+                tf: sorted(cmap.values(), key=lambda x: x["time"])[-MAX_CANDLES_PER_TF:]
+                for tf, cmap in MT4_CANDLES_BY_TF.items()
+            },
         }
-      });
-    }
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(tmp, MT4_HISTORY_FILE)
+    except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
 
-    if (curY !== null) {
-      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.beginPath(); ctx.moveTo(PAD_L, Math.round(curY) + 0.5); ctx.lineTo(W - PAD_R, Math.round(curY) + 0.5); ctx.stroke(); ctx.restore();
-      const dCol = latest.delta >= 0 ? '#4ade80' : '#f87171', dBg = latest.delta >= 0 ? 'rgba(6,28,16,0.94)' : 'rgba(34,8,10,0.94)';
-      drawPill(ctx, `BAR Δ ${latest.delta >= 0 ? '+' : ''}${latest.delta.toFixed(2)} | V ${latest.vol.toFixed(2)}`, PAD_L + 4, Math.max(PAD_T + 10, Math.min(PAD_T + mainH - 10, curY)), dBg, dCol, dCol, 'left', 5, 14);
-    }
+def _load_mt4_history():
+    if not os.path.exists(MT4_HISTORY_FILE):
+        return
+    try:
+        with open(MT4_HISTORY_FILE, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        by_tf = payload.get("by_tf", {})
+        loaded_any = False
+        with mt4_candles_lock:
+            for tf in TF_MS:
+                items = by_tf.get(tf, [])
+                if isinstance(items, list):
+                    for raw in items:
+                        c = _normalize_candle(raw)
+                        if c:
+                            MT4_CANDLES_BY_TF[tf][c["time"]] = c
+                            loaded_any = True
+            if loaded_any:
+                MT4_META["ok"] = True
+                MT4_META["symbol"] = str(payload.get("symbol", "XAUUSD"))
+                MT4_META["updated_at"] = int(payload.get("updated_at", int(time.time())))
+    except Exception:
+        pass
 
-    layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
+def _merge_candles_into_tf(tf: str, candles: list):
+    cmap = MT4_CANDLES_BY_TF[tf]
+    for c in candles:
+        cmap[c["time"]] = c
+    if len(cmap) > MAX_CANDLES_PER_TF:
+        keys_to_drop = sorted(cmap.keys())[:-MAX_CANDLES_PER_TF]
+        for k in keys_to_drop:
+            del cmap[k]
 
-    if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
-      const barMs = TF_MS[currentTF] || 60000;
-      const ff = document.getElementById('flowFilter').value;
-      const minPrem = Number(document.getElementById('minPrem').value) || 0;
-      const basisNow = getEffectiveBasis();
+def _get_tf_candles_list(tf: str, limit: int = 5000) -> list:
+    tf = _normalize_tf(tf)
+    with mt4_candles_lock:
+        native = sorted(MT4_CANDLES_BY_TF[tf].values(), key=lambda x: x["time"])
+        if tf == "1m":
+            return native[-limit:] if limit > 0 else native
+        m1_sorted = sorted(MT4_CANDLES_BY_TF["1m"].values(), key=lambda x: x["time"])
 
-      const matched = [];
-      for (let i = 0; i < rawTrades.length; i++) {
-        const t = rawTrades[i];
-        const prem = Number(t.premium) || 0;
-        if (prem < minPrem) continue;
-        if (ff !== 'ALL' && classify(t).group !== ff) continue;
+    resampled = _resample_candles(m1_sorted, tf) if m1_sorted else []
+    if resampled and native:
+        merged = {c["time"]: c for c in resampled}
+        for c in native:
+            merged[c["time"]] = c
+        out = sorted(merged.values(), key=lambda x: x["time"])
+    else:
+        out = native if len(native) >= len(resampled) else resampled
+    return out[-limit:] if limit > 0 else out
 
-        const ts = parseOTLTs(t.timestamp);
-        if (isNaN(ts)) continue;
-        const gIdx = findExactCandleIndex(pack.baseList, pack.latest, ts, barMs);
-        if (gIdx < visStart || gIdx >= visEnd) continue;
+# ================= HELPERS =================
+def _esc(val) -> str:
+    return html.escape(str(val if val is not None else ""))
 
-        const futPr = getTradeFuturesPrice(t);
-        const pr = futuresToSpot(futPr);
-        if (isNaN(pr) || pr < minP || pr > maxP) continue;
-        matched.push({ t, ts, gIdx, futPr, pr, prem });
-      }
+def _safe_float(val, default=None):
+    try:
+        if val is None or val == "":
+            return default
+        f = float(val)
+        return f if math.isfinite(f) else default
+    except Exception:
+        return default
 
-      matched.sort((a, b) => b.prem - a.prem).forEach(m => {
-        const { t, gIdx, futPr, pr, prem } = m;
-        const x = toXGlobal(gIdx);
-        const y = toY(pr);
-        const r = splashRadius(prem);
-        const c = classify(t);
+def parse_price_num(val, default=0.0):
+    if val is None or val == "":
+        return default
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).replace(",", "")
+    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", s)]
+    if not nums:
+        return default
+    return round(sum(nums[:2]) / len(nums[:2]), 2) if len(nums) >= 2 else nums[0]
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = c.ring;
-        ctx.globalAlpha = prem >= 250000 ? 0.94 : 0.88;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = 1.0;
-        ctx.strokeStyle = '#000000';
-        ctx.stroke();
+def _parse_ts_to_epoch(raw):
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, (int, float)):
+        v = float(raw)
+        return v / 1000.0 if v > 1e12 else v
+    s = str(raw).strip()
+    try:
+        v = float(s)
+        return v / 1000.0 if v > 1e12 else v
+    except Exception:
+        pass
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return None
 
-        if (c.isHedge && c.core) {
-          ctx.beginPath();
-          ctx.arc(x, y, Math.max(2.2, r * 0.48), 0, Math.PI * 2);
-          ctx.fillStyle = c.core;
-          ctx.fill();
-        } else if (r >= 9) {
-          ctx.beginPath();
-          ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-          ctx.lineWidth = 0.9;
-          ctx.stroke();
+def _extract_list(obj) -> list:
+    if isinstance(obj, list):
+        return obj
+    if isinstance(obj, dict):
+        for k in ("trades", "data", "results", "items", "snapshots", "contracts"):
+            v = obj.get(k)
+            if isinstance(v, list):
+                return v
+    return []
+
+def _fmt_ratio(ratio: float) -> str:
+    if ratio >= 99.0:
+        return "ALL"
+    return f"{ratio:.2f}:1"
+
+def _fmt_pnl(move: float) -> str:
+    return f"+${move:.2f}" if move >= 0 else f"-${abs(move):.2f}"
+
+def _calc_ema(values: list, period: int):
+    if len(values) < period:
+        return None
+    k = 2.0 / (period + 1.0)
+    ema = sum(values[:period]) / period
+    for v in values[period:]:
+        ema = v * k + ema * (1.0 - k)
+    return ema
+
+def _gap_is_valid(spot_price, cme_price) -> bool:
+    if spot_price is None or cme_price is None:
+        return False
+    return abs(cme_price - spot_price) <= MAX_CME_GAP_ABS
+
+# ================= CLUSTERDELTA MT4 BRIDGE ENDPOINTS =================
+@app.post("/api/clusterdelta-push")
+async def clusterdelta_push(request: Request):
+    global LATEST_CLUSTERDELTA
+    try:
+        data = await request.json()
+        LATEST_CLUSTERDELTA = {
+            "ok": True,
+            "symbol": data.get("symbol", "XAUUSD"),
+            "tf": data.get("tf", 1),
+            "bid": data.get("bid", 0.0),
+            "ask": data.get("ask", 0.0),
+            "time": data.get("time", 0),
+            "volbox0": data.get("volbox0", 0.0),
+            "volbox1": data.get("volbox1", 0.0),
+            "objects": data.get("objects", []),
+            "updated_at": int(time.time()),
         }
-        ctx.restore();
+        return {"ok": True, "received": len(LATEST_CLUSTERDELTA["objects"])}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
 
-        plottedBubbles.push({
-          x, y, r, trade: t, spotEq: pr, futPr,
-          basisUsed: basisNow, group: c.group, label: c.label, code: c.code, col: c.col, textCol: c.textCol
-        });
-      });
+@app.get("/api/clusterdelta-live")
+def clusterdelta_live():
+    return LATEST_CLUSTERDELTA
+
+# ================= MT4 CANDLES BRIDGE ENDPOINTS =================
+@app.post("/api/mt4-candles-push")
+async def mt4_candles_push(request: Request):
+    try:
+        data = await request.json()
+        raw_candles = data.get("candles", [])
+        if not isinstance(raw_candles, list):
+            return {"ok": False, "error": "candles must be a list"}
+
+        parsed = []
+        for rc in raw_candles:
+            nc = _normalize_candle(rc)
+            if nc is not None:
+                parsed.append(nc)
+
+        if not parsed:
+            return {"ok": False, "error": "No valid candles in payload"}
+
+        parsed.sort(key=lambda x: x["time"])
+        req_tf = _normalize_tf(data.get("tf", "1m"))
+        detected_tf = _detect_tf_from_candles(parsed, req_tf)
+
+        with mt4_candles_lock:
+            _merge_candles_into_tf(detected_tf, parsed)
+            # If M1 candles arrive, auto-update all higher timeframes (5m, 15m, 30m, 1h)
+            if detected_tf == "1m":
+                m1_all = sorted(MT4_CANDLES_BY_TF["1m"].values(), key=lambda x: x["time"])
+                for htf in ("5m", "15m", "30m", "1h"):
+                    _merge_candles_into_tf(htf, _resample_candles(m1_all, htf))
+
+            MT4_META["ok"] = True
+            MT4_META["symbol"] = str(data.get("symbol", "XAUUSD"))
+            MT4_META["updated_at"] = int(time.time())
+            MT4_META["last_push_tf"] = detected_tf
+            counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
+
+        _save_mt4_history(force=False)
+        return {
+            "ok": True,
+            "received": len(parsed),
+            "stored_tf": detected_tf,
+            "counts": counts,
+        }
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+@app.get("/api/mt4-candles")
+async def get_mt4_candles(
+    tf: str = Query("5m"),
+    limit: int = Query(5000, ge=1, le=MAX_CANDLES_PER_TF),
+):
+    norm_tf = _normalize_tf(tf)
+    candles = _get_tf_candles_list(norm_tf, limit=limit)
+    with mt4_candles_lock:
+        counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
+        symbol = MT4_META["symbol"]
+        updated_at = MT4_META["updated_at"]
+        ok = bool(MT4_META["ok"] or len(candles) > 0)
+    return {
+        "ok": ok,
+        "symbol": symbol,
+        "tf": norm_tf,
+        "count": len(candles),
+        "counts": counts,
+        "candles": candles,
+        "updated_at": updated_at,
     }
 
-    drawInstitutionalHUD(ctx, W, PAD_T);
-    ctx.restore();
+# ================= QUANT EXTRA CSV READER (VANNA / CHARM / TS / PROB) =================
+_quant_csv_cache = {"mtime": 0.0, "data": None}
+_quant_csv_lock = threading.Lock()
 
-    if (curY !== null) drawPill(ctx, curPrice.toFixed(2), W - PAD_R + 2, curY, '#facc15', '#facc15', '#000000', 'left', 6, 16);
+def read_quant_extra_csv(csv_path: str = QUANT_CSV_PATH):
+    if not csv_path or not os.path.exists(csv_path):
+        return {"ok": False, "error": f"CSV not found: {csv_path}"}
+    try:
+        mtime = os.path.getmtime(csv_path)
+        with _quant_csv_lock:
+            if _quant_csv_cache["data"] is not None and _quant_csv_cache["mtime"] == mtime:
+                return _quant_csv_cache["data"]
 
-    ctx.strokeStyle = '#333333';
-    ctx.beginPath(); ctx.moveTo(W-PAD_R, 0); ctx.lineTo(W-PAD_R, H); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(PAD_L, subTop+SUB_H); ctx.lineTo(W-PAD_R, subTop+SUB_H); ctx.stroke();
-    ctx.fillStyle = '#facc15'; ctx.font = 'bold 10px Consolas, monospace';
-    const barMsAxis = TF_MS[currentTF] || 60000;
-    const axisStep = Math.max(1, Math.round(candles.length / 6));
-    for (let i = 0; i < candles.length; i += axisStep) {
-      const gIdx = visStart + i;
-      const x = toXGlobal(gIdx);
-      if (x < PAD_L + 10 || x > W - PAD_R - 40) continue;
-      ctx.fillText(formatBDTime(candles[i].time, false), x - 14, H - 8);
+        last_row = None
+        with open(csv_path, "r", encoding="utf-8-sig", errors="replace") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                if row:
+                    last_row = row
+
+        if not last_row:
+            return {"ok": False, "error": "CSV file is empty"}
+
+        def gf(key, default=None):
+            return _safe_float(last_row.get(key), default)
+
+        def gs(key, default="--"):
+            v = last_row.get(key)
+            s = str(v).strip() if v is not None else ""
+            return s if s else default
+
+        prob_bull_raw = gf("prob_bullish")
+        prob_bear_raw = gf("prob_bearish")
+        prob_range_raw = gf("prob_range")
+
+        def to_pct(v):
+            if v is None:
+                return None
+            return round(v * 100.0, 1) if 0.0 <= v <= 1.0 else round(v, 1)
+
+        payload = {
+            "ok": True,
+            "source": os.path.basename(csv_path),
+            "timestamp": gs("timestamp", gs("datetime", datetime.now(BD_TZ).strftime("%H:%M:%S BDT"))),
+            "vanna_magnet": gf("vanna_magnet_strike"),
+            "vanna_flip": gf("vanna_flip"),
+            "vanna_exp_m": gf("vanna_exposure_m"),
+            "vanna_bias": gs("vanna_bias"),
+            "charm_pin": gf("charm_pin_strike"),
+            "charm_exp_m": gf("charm_exposure_m"),
+            "ts_state": gs("ts_state"),
+            "ts_ratio": gf("ts_ratio"),
+            "iv_skew": gf("iv_skew"),
+            "vrp_state": gs("vrp_state"),
+            "prob_bull": to_pct(prob_bull_raw),
+            "prob_bear": to_pct(prob_bear_raw),
+            "prob_range": to_pct(prob_range_raw),
+            "regime_transition": gs("regime_transition"),
+            "urgency_score": gf("insider_urgency_score"),
+            "surge_dir": gs("surge_dir"),
+            "oi_matrix": gs("oi_matrix_regime"),
+            "gamma_flip": gf("gamma_flip"),
+            "dealer_regime": gs("dealer_regime"),
+            "implied_bid_wall": gf("implied_bid_wall"),
+            "implied_ask_wall": gf("implied_ask_wall"),
+            "o_vwap": gf("o_vwap"),
+        }
+        with _quant_csv_lock:
+            _quant_csv_cache["mtime"] = mtime
+            _quant_csv_cache["data"] = payload
+        return payload
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+# ================= THREAD-SAFE OTL SESSION =================
+otl_session = requests.Session()
+otl_login_lock = threading.Lock()
+otl_last_login_at = 0.0
+
+def otl_auto_login(force: bool = False) -> bool:
+    global otl_last_login_at
+    if not OTL_EMAIL or not OTL_PASSWORD:
+        return False
+    with otl_login_lock:
+        has_cookie = "otl_sso" in otl_session.cookies.get_dict()
+        if not force and has_cookie and (time.time() - otl_last_login_at < 30):
+            return True
+        if force and (time.time() - otl_last_login_at < 20):
+            return has_cookie
+        try:
+            r = otl_session.post(
+                "https://my.otldata.com/signin",
+                data={
+                    "next": "https://live.otldata.com/",
+                    "email": OTL_EMAIL,
+                    "password": OTL_PASSWORD,
+                },
+                headers={
+                    "User-Agent": "Mozilla/5.0",
+                    "Referer": "https://my.otldata.com/signin?next=https%3A%2F%2Flive.otldata.com%2F",
+                },
+                timeout=15,
+                allow_redirects=True,
+            )
+            if "otl_sso" in otl_session.cookies.get_dict():
+                otl_last_login_at = time.time()
+                print("OTL auto-login success!")
+                return True
+            print("OTL auto-login failed: status", r.status_code)
+            return False
+        except Exception as e:
+            print("OTL auto-login error:", e)
+            return False
+
+def _is_otl_auth_failure(r: requests.Response) -> bool:
+    if r.status_code in (401, 403):
+        return True
+    ctype = (r.headers.get("content-type") or "").lower()
+    if "text/html" in ctype or "signin" in (r.url or "").lower():
+        return True
+    return False
+
+def otl_get(url: str, timeout: int = 12):
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/json",
+        "Referer": "https://live.otldata.com/options/chart",
+    }
+    with otl_login_lock:
+        cookies = dict(otl_session.cookies.get_dict())
+
+    if "otl_sso" not in cookies:
+        if OTL_EMAIL and OTL_PASSWORD and otl_auto_login(force=True):
+            with otl_login_lock:
+                cookies = dict(otl_session.cookies.get_dict())
+        elif OTL_COOKIE:
+            headers["Cookie"] = OTL_COOKIE
+
+    r = requests.get(url, headers=headers, cookies=cookies if "Cookie" not in headers else None, timeout=timeout)
+    if _is_otl_auth_failure(r) and OTL_EMAIL and OTL_PASSWORD:
+        if otl_auto_login(force=True):
+            headers.pop("Cookie", None)
+            with otl_login_lock:
+                cookies = dict(otl_session.cookies.get_dict())
+            r = requests.get(url, headers=headers, cookies=cookies, timeout=timeout)
+        elif OTL_COOKIE:
+            headers["Cookie"] = OTL_COOKIE
+            r = requests.get(url, headers=headers, timeout=timeout)
+    return r
+
+# ================= TELEGRAM =================
+class Signal(BaseModel):
+    side: str
+    entry: str
+    sl: str
+    tp1: str
+    tp2: str = ""
+    note: str = ""
+
+def send_telegram_message(text: str):
+    if not BOT_TOKEN or not CHANNEL_ID:
+        return {"ok": False, "error": "TELEGRAM_BOT_TOKEN ba TELEGRAM_CHANNEL_ID set kora hoyni."}
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    payload = {"chat_id": CHANNEL_ID, "text": text, "parse_mode": "HTML"}
+    try:
+        r = requests.post(url, json=payload, timeout=10)
+        try:
+            data = r.json()
+            if not data.get("ok"):
+                data["error"] = data.get("description") or f"Telegram HTTP {r.status_code}"
+            return data
+        except Exception:
+            return {"ok": False, "error": f"Telegram HTTP {r.status_code}"}
+    except Exception as e:
+        print("Telegram send error:", e)
+        return {"ok": False, "error": str(e)}
+
+# ================= MARKET DATA ENDPOINTS (CACHED) =================
+_gold_cache = {"price": None, "source": "", "ts": 0.0, "error": ""}
+_gold_cache_lock = threading.Lock()
+GOLD_CACHE_TTL = 2.0
+
+@app.get("/api/quant-extra")
+def get_quant_extra():
+    return read_quant_extra_csv(QUANT_CSV_PATH)
+
+@app.get("/api/gold-price")
+def get_gold_price():
+    now = time.time()
+    with _gold_cache_lock:
+        if _gold_cache["price"] is not None and (now - _gold_cache["ts"]) < GOLD_CACHE_TTL:
+            return {"price": _gold_cache["price"], "source": _gold_cache["source"], "cached": True}
+
+    err_msg = "No valid gold price returned"
+    try:
+        r = requests.get("https://api.gold-api.com/price/XAU", timeout=4)
+        p = _safe_float(r.json().get("price"))
+        if p and p > 0:
+            with _gold_cache_lock:
+                _gold_cache.update({"price": p, "source": "gold-api", "ts": time.time(), "error": ""})
+            return {"price": p, "source": "gold-api"}
+    except Exception as e:
+        err_msg = f"gold-api: {e}"
+
+    try:
+        r = requests.get("https://api.coinbase.com/v2/prices/PAXG-USD/spot", timeout=4)
+        p = _safe_float(r.json().get("data", {}).get("amount"))
+        if p and p > 0:
+            with _gold_cache_lock:
+                _gold_cache.update({"price": p, "source": "coinbase-paxg", "ts": time.time(), "error": ""})
+            return {"price": p, "source": "coinbase-paxg"}
+    except Exception as e:
+        err_msg = f"{err_msg}; coinbase: {e}"
+
+    with _gold_cache_lock:
+        _gold_cache["error"] = err_msg
+    return {"error": err_msg}
+
+@app.get("/api/cme-gold")
+def get_cme_gold():
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=1m&range=1d"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        r = requests.get(url, headers=headers, timeout=8)
+        if r.status_code != 200:
+            return {"ok": False, "error": f"Yahoo HTTP {r.status_code}"}
+        meta = r.json()["chart"]["result"][0]["meta"]
+        price = float(meta["regularMarketPrice"])
+        prev_close = float(meta.get("chartPreviousClose", price))
+        return {"ok": True, "price": price, "prev_close": prev_close, "symbol": "GC=F"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+def _fetch_otl(path: str, timeout: int = 12):
+    if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
+        return {"ok": False, "error": "OTL credentials set kora hoyni."}
+    url = f"https://live.otldata.com/api/options/{path}"
+    try:
+        r = otl_get(url, timeout=timeout)
+        if _is_otl_auth_failure(r):
+            return {"ok": False, "error": f"OTL auth/login failed (HTTP {r.status_code}). Email/Password/Cookie check korun."}
+        if r.status_code != 200:
+            return {"ok": False, "error": f"OTL HTTP {r.status_code}"}
+        return {"ok": True, "data": r.json()}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+@app.get("/api/otl-bubbles")
+def get_otl_bubbles():
+    if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
+        return {"ok": False, "error": "OTL_EMAIL/OTL_PASSWORD ba OTL_COOKIE set kora hoyni.", "trades": []}
+    url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=200"
+    try:
+        r = otl_get(url, timeout=10)
+        if _is_otl_auth_failure(r):
+            return {"ok": False, "error": f"OTL auth/login failed (HTTP {r.status_code}). Email/Password/Cookie check korun.", "trades": []}
+        if r.status_code != 200:
+            return {"ok": False, "error": f"OTL HTTP {r.status_code}", "trades": []}
+        raw = r.json()
+        return {"ok": True, "trades": raw}
+    except Exception as e:
+        return {"ok": False, "error": str(e), "trades": []}
+
+@app.get("/api/otl-contracts")
+def get_otl_contracts():
+    return _fetch_otl("active-contracts")
+
+@app.get("/api/otl-snapshots")
+def get_otl_snapshots(hours: int = 1, limit: int = 1):
+    return _fetch_otl(f"snapshots?hours={hours}&limit={limit}")
+
+@app.get("/api/otl-chart-data/{contract}")
+def get_otl_chart_data(contract: str, hours: int = 0, candles: int = 0):
+    return _fetch_otl(f"chart-data/{contract}?hours={hours}&candles={candles}", timeout=20)
+
+@app.get("/api/otl-profile/{contract}")
+def get_otl_profile(contract: str, hours: int = 0):
+    return _fetch_otl(f"profile/{contract}?hours={hours}")
+
+@app.post("/api/send-signal")
+def send_signal(sig: Signal):
+    side_u = sig.side.upper()
+    emoji = "🟢" if side_u == "BUY" else "🔴"
+    msg = (
+        f"{emoji} <b>GOLD {_esc(side_u)} ENTRY</b>\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"📍 <b>Entry:</b> {_esc(sig.entry)}\n"
+        f"🛑 <b>SL:</b> {_esc(sig.sl)}\n"
+        f"🎯 <b>TP1:</b> {_esc(sig.tp1)}\n"
+    )
+    if sig.tp2:
+        msg += f"🎯 <b>TP2:</b> {_esc(sig.tp2)}\n"
+    if sig.note:
+        msg += f"📝 <b>Note:</b> {_esc(sig.note)}\n"
+    msg += f"━━━━━━━━━━━━━━\n<i>Sent via Gold Opt Terminal (@GoldFXZbot)</i>"
+    res = send_telegram_message(msg)
+    _record_tg_result(res)
+
+    if res.get("ok") and side_u in ("BUY", "SELL"):
+        e_val = parse_price_num(sig.entry, 0.0)
+        sl_val = parse_price_num(sig.sl, 0.0)
+        tp1_val = parse_price_num(sig.tp1, 0.0)
+        tp2_val = parse_price_num(sig.tp2, 0.0)
+        if e_val > 1000 and sl_val > 1000:
+            if tp1_val <= 1000:
+                tp1_val = round(e_val + TP1_POINTS, 2) if side_u == "BUY" else round(e_val - TP1_POINTS, 2)
+            if tp2_val <= 1000:
+                tp2_val = round(e_val + TP2_POINTS, 2) if side_u == "BUY" else round(e_val - TP2_POINTS, 2)
+            _reset_confirms("active_sl", "active_tp1", "active_tp2", "active_be")
+            with state_lock:
+                auto_state["active_trade"] = {
+                    "side": side_u,
+                    "zone": "MANUAL",
+                    "entry": e_val,
+                    "sl": sl_val,
+                    "tp1": tp1_val,
+                    "tp2": tp2_val,
+                    "be_sent": False,
+                    "tp1_hit": False,
+                    "opened_at": datetime.now(BD_TZ).strftime("%Y-%m-%d %H:%M:%S BDT"),
+                }
+                auto_state["gate_status"] = f"ACTIVE_{side_u}"
+                auto_state["gate_reason"] = f"Tracking manual {side_u} at ${e_val:.2f}"
+                save_state()
+    return res
+
+@app.post("/webhook")
+async def webhook(request: Request):
+    if WEBHOOK_SECRET:
+        token = request.headers.get("X-Webhook-Secret", "")
+        if token != WEBHOOK_SECRET:
+            raise HTTPException(status_code=403, detail="Invalid secret")
+    data = await request.json()
+    sig = Signal(
+        side=str(data.get("side", "BUY")).upper(),
+        entry=str(data.get("entry", "Market")),
+        sl=str(data.get("sl", "-")),
+        tp1=str(data.get("tp1", "-")),
+        tp2=str(data.get("tp2", "")),
+        note=str(data.get("note", "Auto Webhook Alert")),
+    )
+    return send_signal(sig)
+
+# ================= AUTO SIGNAL, CONFLUENCE, OCO & WHALE ENGINE =================
+auto_state = {
+    "enabled": AUTO_ENABLED,
+    "entry_mode": AUTO_ENTRY_MODE,
+    "whale_enabled": WHALE_ENABLED,
+    "whale_min_premium": WHALE_MIN_PREMIUM,
+    "whale_seeded": False,
+    "sent_whale_ids": [],
+    "last_whale_at": "",
+    "active_trade": None,
+    "pending_setup": None,
+    "last_price": None,
+    "last_price_source": "",
+    "last_cme": None,
+    "last_bias": "NEUTRAL",
+    "last_check": "",
+    "last_closed_at": 0.0,
+    "last_close_reason": "",
+    "last_signal_zone": "",
+    "zone_cooldowns": {},
+    "gate_status": "INIT",
+    "gate_reason": "Starting engine...",
+    "flow_metrics": {},
+    "market_ctx": {},
+    "quant_extra": {},
+    "dynamic_zones": [],
+    "splash_zones": [],
+    "zone_debug": {},
+    "last_error": "",
+    "otl_error": "",
+    "market_error": "",
+    "zones_error": "",
+    "tg_error": "",
+    "last_tg": None,
+}
+state_lock = threading.Lock()
+
+_price_guard = {"last_good": None, "last_good_ts": 0.0, "jump_price": None, "jump_count": 0}
+_tick_confirms = {}
+
+def _bump_confirm(key: str, active: bool) -> bool:
+    if not active:
+        _tick_confirms.pop(key, None)
+        return False
+    cnt = _tick_confirms.get(key, 0) + 1
+    _tick_confirms[key] = cnt
+    return cnt >= CONFIRM_TICKS
+
+def _reset_confirms(*keys):
+    for k in keys:
+        _tick_confirms.pop(k, None)
+
+def save_state():
+    tmp_path = f"{STATE_FILE}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(auto_state, f)
+        os.replace(tmp_path, STATE_FILE)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
+
+def load_state():
+    try:
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                auto_state.update(saved)
+                if not isinstance(auto_state.get("sent_whale_ids"), list):
+                    auto_state["sent_whale_ids"] = []
+                if not isinstance(auto_state.get("zone_cooldowns"), dict):
+                    auto_state["zone_cooldowns"] = {}
+                auto_state["entry_mode"] = AUTO_ENTRY_MODE
+                for err_k in ("last_error", "otl_error", "market_error", "zones_error", "tg_error"):
+                    auto_state.setdefault(err_k, "")
+    except Exception:
+        pass
+
+def _record_tg_result(res: dict):
+    with state_lock:
+        auto_state["last_tg"] = res
+        auto_state["tg_error"] = "" if res.get("ok") else str(res.get("error") or res.get("description") or "Telegram send failed")
+
+def sanitize_price(price: float, source: str):
+    now = time.time()
+    last_good = _price_guard["last_good"]
+    last_ts = _price_guard["last_good_ts"]
+
+    if source == "coinbase-paxg" and last_good is not None and (now - last_ts) < 300:
+        if abs(price - last_good) > MAX_FALLBACK_DIFF:
+            return None, f"PAXG fallback rejected (diff ${price - last_good:+.2f})"
+
+    if last_good is not None and (now - last_ts) < 180 and abs(price - last_good) > MAX_SINGLE_TICK_JUMP:
+        jp = _price_guard["jump_price"]
+        if jp is not None and abs(price - jp) <= 3.0:
+            _price_guard["jump_count"] += 1
+        else:
+            _price_guard["jump_price"] = price
+            _price_guard["jump_count"] = 1
+        if _price_guard["jump_count"] < 2:
+            return None, f"Price spike guard waiting confirm (${last_good:.2f} -> ${price:.2f})"
+        _price_guard["jump_price"] = None
+        _price_guard["jump_count"] = 0
+
+    _price_guard["jump_price"] = None
+    _price_guard["jump_count"] = 0
+    _price_guard["last_good"] = price
+    _price_guard["last_good_ts"] = now
+    return price, ""
+
+def make_trade_id(t: dict) -> str:
+    if t.get("id") is not None:
+        return str(t["id"])
+    return f"{t.get('timestamp', '')}|{t.get('symbol', '')}|{t.get('strike', '')}|{t.get('premium', '')}|{t.get('size', '')}"
+
+def _normalize_otl_price(val, ref_atm, spot_price, cme_price):
+    p = _safe_float(val)
+    if p is None or p <= 0:
+        return None
+    if _gap_is_valid(spot_price, cme_price):
+        cme_gap = cme_price - spot_price
+        probe = ref_atm if (ref_atm is not None and ref_atm > 0) else p
+        if abs(probe - spot_price) > 6.0 and abs(probe - cme_price) < abs(probe - spot_price):
+            p = p - cme_gap
+    if abs(p - spot_price) > 250.0:
+        return None
+    return round(p, 2)
+
+def calc_flow_metrics(trades: list, spot_price: float, cme_price):
+    now = time.time()
+    gap_valid = _gap_is_valid(spot_price, cme_price)
+    cme_gap = (cme_price - spot_price) if gap_valid else 0.0
+    ref_strike = cme_price if gap_valid else spot_price
+
+    recent_cutoff = now - (FLOW_WINDOW_MINUTES * 60)
+    zone_cutoff = now - (ZONE_LOOKBACK_HOURS * 3600)
+
+    total_bull, total_bear = 0.0, 0.0
+    recent_bull, recent_bear, recent_count = 0.0, 0.0, 0
+    ntm_bull, ntm_bear, ntm_count = 0.0, 0.0, 0
+    latest_ts = 0.0
+    bins = {}
+
+    for t in trades:
+        if not isinstance(t, dict):
+            continue
+        prem = _safe_float(t.get("premium"), 0.0)
+        if not prem or prem <= 0:
+            continue
+        is_call = str(t.get("instrument_class", "")).upper() == "C"
+        is_long = str(t.get("side", "")).upper() == "LONG"
+        is_bull = (is_long and is_call) or (not is_long and not is_call)
+
+        if is_bull:
+            total_bull += prem
+        else:
+            total_bear += prem
+
+        ts = _parse_ts_to_epoch(t.get("timestamp"))
+        if ts is not None and ts > latest_ts:
+            latest_ts = ts
+        is_recent = (ts is not None and ts >= recent_cutoff)
+        is_zone_recent = (ts is not None and ts >= zone_cutoff)
+
+        if is_recent:
+            recent_count += 1
+            if is_bull:
+                recent_bull += prem
+            else:
+                recent_bear += prem
+
+        strike = _safe_float(t.get("strike"), 0.0)
+        if is_recent and strike and strike > 0 and ref_strike is not None:
+            if abs(strike - ref_strike) <= NTM_RANGE:
+                ntm_count += 1
+                if is_bull:
+                    ntm_bull += prem
+                else:
+                    ntm_bear += prem
+
+        u_raw = _safe_float(t.get("underlying_price"))
+        spot_u = _normalize_otl_price(u_raw, u_raw, spot_price, cme_price) if (u_raw and u_raw > 0) else None
+        if spot_u is None and strike and strike > 0 and gap_valid:
+            cand = strike - cme_gap
+            if abs(cand - spot_price) <= 100.0:
+                spot_u = round(cand, 2)
+
+        if is_zone_recent and spot_u is not None and abs(spot_u - spot_price) <= 150.0:
+            b = round(math.floor(spot_u / ZONE_BIN_SIZE) * ZONE_BIN_SIZE, 2)
+            entry = bins.setdefault(b, {"lc": 0.0, "lp": 0.0, "bull": 0.0, "bear": 0.0, "gross": 0.0, "count": 0})
+            if is_long and is_call:
+                entry["lc"] += prem
+            elif is_long and not is_call:
+                entry["lp"] += prem
+            if is_bull:
+                entry["bull"] += prem
+            else:
+                entry["bear"] += prem
+            entry["gross"] += prem
+            entry["count"] += 1
+
+    splash_zones = []
+    for b, d in bins.items():
+        mid = round(b + ZONE_BIN_SIZE / 2.0, 2)
+        net = d["lc"] - d["lp"]
+        if net >= SPLASH_ZONE_MIN_NET:
+            splash_zones.append({
+                "name": f"BUY ZONE ${mid:.1f}",
+                "price": mid,
+                "type": "BUY",
+                "source": "splash",
+                "net": round(net, 0),
+                "gross": round(d["gross"], 0),
+                "count": d["count"],
+            })
+        elif net <= -SPLASH_ZONE_MIN_NET:
+            splash_zones.append({
+                "name": f"SELL ZONE ${mid:.1f}",
+                "price": mid,
+                "type": "SELL",
+                "source": "splash",
+                "net": round(net, 0),
+                "gross": round(d["gross"], 0),
+                "count": d["count"],
+            })
+    splash_zones.sort(key=lambda z: abs(z["net"]), reverse=True)
+
+    bull_ratio = (recent_bull / recent_bear) if recent_bear > 0 else (99.0 if recent_bull > 0 else 0.0)
+    bear_ratio = (recent_bear / recent_bull) if recent_bull > 0 else (99.0 if recent_bear > 0 else 0.0)
+
+    ntm_ok_bull = (ntm_count < 2) or (ntm_bull >= ntm_bear * NTM_CONFIRM_RATIO)
+    ntm_ok_bear = (ntm_count < 2) or (ntm_bear >= ntm_bull * NTM_CONFIRM_RATIO)
+
+    bias = "NEUTRAL"
+    ratio = max(bull_ratio, bear_ratio)
+    reason = ""
+
+    if recent_count < MIN_FLOW_TRADES:
+        reason = f"Low recent flow ({recent_count} < {MIN_FLOW_TRADES} trades in {FLOW_WINDOW_MINUTES}m)"
+    elif recent_bull >= MIN_SIDE_PREMIUM and bull_ratio >= FLOW_RATIO_MIN:
+        if ntm_ok_bull:
+            bias = "BULL"
+            ratio = bull_ratio
+            reason = "OK"
+        else:
+            ratio = bull_ratio
+            reason = f"NTM conflict (Bull ${ntm_bull/1e6:.2f}M vs Bear ${ntm_bear/1e6:.2f}M)"
+    elif recent_bear >= MIN_SIDE_PREMIUM and bear_ratio >= FLOW_RATIO_MIN:
+        if ntm_ok_bear:
+            bias = "BEAR"
+            ratio = bear_ratio
+            reason = "OK"
+        else:
+            ratio = bear_ratio
+            reason = f"NTM conflict (Bear ${ntm_bear/1e6:.2f}M vs Bull ${ntm_bull/1e6:.2f}M)"
+    else:
+        reason = f"Weak flow ratio ({_fmt_ratio(ratio)} < {FLOW_RATIO_MIN:.2f}:1) or low prem"
+
+    latest_age_min = round((now - latest_ts) / 60.0, 1) if latest_ts > 0 else None
+    latest_bd = datetime.fromtimestamp(latest_ts, tz=BD_TZ).strftime("%H:%M:%S BDT") if latest_ts > 0 else ""
+
+    return {
+        "bias": bias,
+        "reason": reason,
+        "ratio": round(ratio, 2),
+        "ratio_str": _fmt_ratio(ratio),
+        "window_min": FLOW_WINDOW_MINUTES,
+        "total_trades_loaded": len(trades),
+        "recent_count": recent_count,
+        "recent_bull": round(recent_bull, 0),
+        "recent_bear": round(recent_bear, 0),
+        "ntm_count": ntm_count,
+        "ntm_bull": round(ntm_bull, 0),
+        "ntm_bear": round(ntm_bear, 0),
+        "total_bull": round(total_bull, 0),
+        "total_bear": round(total_bear, 0),
+        "latest_trade_at": latest_bd,
+        "latest_trade_age_min": latest_age_min,
+        "gap_valid": gap_valid,
+        "cme_gap": round(cme_gap, 2),
+    }, splash_zones
+
+def _build_context_from_bars(bars: list, spot_price: float, source_name: str, max_gap: float):
+    if len(bars) < 50:
+        return {"ok": False, "source": source_name, "reason": f"Insufficient 5m bars ({len(bars)})"}
+
+    last_ts = bars[-1]["ts"]
+    age_sec = time.time() - last_ts
+    if age_sec > MAX_CME_STALE_SEC:
+        return {"ok": False, "source": source_name, "reason": f"{source_name} stale ({int(age_sec // 60)}m old)"}
+
+    feed_close = bars[-1]["c"]
+    gap = feed_close - spot_price
+    if abs(gap) > max_gap:
+        return {"ok": False, "source": source_name, "reason": f"{source_name}-Spot gap out of range ({gap:+.2f})"}
+
+    closes = [b["c"] for b in bars]
+    ema20 = _calc_ema(closes, 20)
+    ema50 = _calc_ema(closes, 50)
+    mom_15m = closes[-1] - closes[-4] if len(closes) >= 4 else 0.0
+    mom_30m = closes[-1] - closes[-7] if len(closes) >= 7 else 0.0
+
+    today_bd = datetime.now(BD_TZ).date()
+    pv, vv, vwap_bars = 0.0, 0.0, 0
+    for b in bars:
+        b_date = datetime.fromtimestamp(b["ts"], tz=BD_TZ).date()
+        if b_date == today_bd and b["v"] > 0:
+            typical = (b["h"] + b["l"] + b["c"]) / 3.0
+            pv += typical * b["v"]
+            vv += b["v"]
+            vwap_bars += 1
+    dvwap_spot = ((pv / vv) - gap) if (vv > 0 and vwap_bars >= 3) else None
+
+    trend = "MIXED"
+    if ema20 is not None and ema50 is not None:
+        above_vwap = (spot_price >= dvwap_spot - 0.50) if dvwap_spot is not None else True
+        below_vwap = (spot_price <= dvwap_spot + 0.50) if dvwap_spot is not None else True
+        if feed_close > ema20 > ema50 and above_vwap:
+            trend = "BULL"
+        elif feed_close < ema20 < ema50 and below_vwap:
+            trend = "BEAR"
+
+    return {
+        "ok": True,
+        "source": source_name,
+        "trend": trend,
+        "cme_close": round(feed_close, 2) if source_name == "yahoo-gc-5m" else None,
+        "feed_close": round(feed_close, 2),
+        "cme_gap": round(gap, 2),
+        "ema20_spot": round(ema20 - gap, 2) if ema20 is not None else None,
+        "ema50_spot": round(ema50 - gap, 2) if ema50 is not None else None,
+        "dvwap_spot": round(dvwap_spot, 2) if dvwap_spot is not None else None,
+        "mom_15m": round(mom_15m, 2),
+        "mom_30m": round(mom_30m, 2),
+        "bars_used": len(bars),
+        "vwap_bars": vwap_bars,
+        "feed_age_min": round(age_sec / 60.0, 1),
+        "updated_at": datetime.now(BD_TZ).strftime("%H:%M:%S BDT"),
     }
 
-    if (mouseX !== null && mouseY !== null && mouseX >= PAD_L && mouseX <= W - PAD_R && mouseY >= PAD_T && mouseY <= subTop + SUB_H) {
-      ctx.save();
-      ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)'; ctx.lineWidth = 1;
-      const vx = Math.round(mouseX) + 0.5;
-      ctx.beginPath(); ctx.moveTo(vx, PAD_T); ctx.lineTo(vx, subTop + SUB_H); ctx.stroke();
-      if (mouseY >= PAD_T && mouseY <= PAD_T + mainH) {
-        const hy = Math.round(mouseY) + 0.5;
-        ctx.beginPath(); ctx.moveTo(PAD_L, hy); ctx.lineTo(W - PAD_R, hy); ctx.stroke();
-        ctx.setLineDash([]);
-        const hoverPrice = maxP - ((mouseY - PAD_T) / mainH) * (maxP - minP);
-        drawPill(ctx, hoverPrice.toFixed(2), W - PAD_R + 2, hy, '#1e293b', '#facc15', '#facc15', 'left', 6, 16);
-      }
-      const gIdxHover = Math.round(rightBarIdx - (rightAnchorX - mouseX) / stepX);
-      const hoverTs = (gIdxHover >= 0 && gIdxHover < totalLen) ? getCandleAt(pack, gIdxHover).time : (gIdxHover < 0 ? getCandleAt(pack, 0).time + gIdxHover * barMsAxis : latest.time + (gIdxHover - (totalLen - 1)) * barMsAxis);
-      ctx.setLineDash([]);
-      drawPill(ctx, formatBDTime(hoverTs, false), Math.max(28, Math.min(W - PAD_R - 28, vx)), H - 11, '#1e293b', '#facc15', '#facc15', 'center', 5, 14);
-      ctx.restore();
+def _fetch_binance_paxg_context(spot_price: float, reason_prefix: str = ""):
+    url = "https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=100"
+    try:
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
+        if r.status_code != 200:
+            return {"ok": False, "source": "binance-paxg-5m", "reason": f"{reason_prefix}; Binance HTTP {r.status_code}".strip("; ")}
+        data = r.json()
+        if not isinstance(data, list) or len(data) < 50:
+            return {"ok": False, "source": "binance-paxg-5m", "reason": f"{reason_prefix}; Insufficient PAXG 5m bars".strip("; ")}
+        bars = [
+            {
+                "ts": float(k[0]) / 1000.0,
+                "o": float(k[1]),
+                "h": float(k[2]),
+                "l": float(k[3]),
+                "c": float(k[4]),
+                "v": max(0.0, float(k[5])),
+            }
+            for k in data
+        ]
+        ctx = _build_context_from_bars(bars, spot_price, "binance-paxg-5m", max_gap=60.0)
+        if ctx.get("ok") and reason_prefix:
+            ctx["fallback_reason"] = reason_prefix
+        return ctx
+    except Exception as e:
+        return {"ok": False, "source": "binance-paxg-5m", "reason": f"{reason_prefix}; PAXG error: {e}".strip("; ")}
+
+def fetch_market_context(spot_price: float):
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=5m&range=2d"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    yahoo_reason = ""
+    try:
+        r = requests.get(url, headers=headers, timeout=8)
+        if r.status_code != 200:
+            yahoo_reason = f"Yahoo HTTP {r.status_code}"
+        else:
+            result = r.json()["chart"]["result"][0]
+            timestamps = result.get("timestamp") or []
+            quote = result["indicators"]["quote"][0]
+            opens = quote.get("open") or []
+            highs = quote.get("high") or []
+            lows = quote.get("low") or []
+            closes_raw = quote.get("close") or []
+            vols = quote.get("volume") or []
+
+            bars = []
+            for i, ts in enumerate(timestamps):
+                c = _safe_float(closes_raw[i] if i < len(closes_raw) else None)
+                if c is None or c <= 0:
+                    continue
+                h = _safe_float(highs[i] if i < len(highs) else None, c)
+                l = _safe_float(lows[i] if i < len(lows) else None, c)
+                o = _safe_float(opens[i] if i < len(opens) else None, c)
+                v = _safe_float(vols[i] if i < len(vols) else None, 0.0)
+                bars.append({"ts": int(ts), "o": o, "h": h, "l": l, "c": c, "v": max(0.0, v or 0.0)})
+
+            ctx = _build_context_from_bars(bars, spot_price, "yahoo-gc-5m", max_gap=MAX_CME_GAP_ABS)
+            if ctx.get("ok"):
+                return ctx
+            yahoo_reason = ctx.get("reason", "GC=F 5m unavailable")
+    except Exception as e:
+        yahoo_reason = f"GC=F 5m error: {e}"
+
+    return _fetch_binance_paxg_context(spot_price, yahoo_reason)
+
+def fetch_structural_zones(spot_price: float, cme_price):
+    zones = []
+    debug = {
+        "snapshot_keys": [],
+        "profile_keys": [],
+        "contract": "",
+        "gamma_flip": None,
+        "call_wall": None,
+        "put_wall": None,
+        "snapshot_error": "",
+        "profile_error": "",
     }
-  }
 
-  const cv = document.getElementById('chartCanvas'), tt = document.getElementById('tt');
-  cv.addEventListener('mousedown', e => {
-    const rect = cv.getBoundingClientRect(); dragStartX = e.clientX; dragStartY = e.clientY; dragMoved = false; tt.style.display = 'none';
-    if (e.clientX - rect.left >= rect.width - PAD_R) { isScalingPrice = true; dragStartPriceZoom = priceZoom; cv.classList.add('ns-resize'); }
-    else { isDragging = true; dragStartOffset = viewOffset; dragStartPricePan = pricePan; cv.classList.add('dragging'); }
-  });
-  window.addEventListener('mousemove', e => {
-    const rect = cv.getBoundingClientRect(), dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
-    if (isScalingPrice) { if (Math.abs(dy) > 2) { priceZoom = Math.max(0.2, Math.min(8, dragStartPriceZoom * Math.exp(dy * 0.006))); scheduleDraw(); } return; }
-    if (isDragging) {
-      if (!dragMoved && Math.hypot(dx, dy) < 2) return;
-      dragMoved = true;
-      const mainH = Math.max(100, rect.height - PAD_T - PAD_B - SUB_H - GAP_H);
-      viewOffset = dragStartOffset + Math.round(dx / Math.max(MIN_BAR_STEP, barStep));
-      const effSpan = lastBaseSpan * priceZoom;
-      pricePan = dragStartPricePan + (dy / mainH) * effSpan;
-      scheduleDraw();
-    }
-  });
-  window.addEventListener('mouseup', () => { isDragging = false; isScalingPrice = false; dragMoved = false; cv.classList.remove('dragging', 'ns-resize'); });
+    snap_res = _fetch_otl("snapshots?hours=1&limit=1", timeout=10)
+    if snap_res.get("ok"):
+        raw = snap_res.get("data")
+        items = _extract_list(raw)
+        s = items[0] if items and isinstance(items[0], dict) else (raw if isinstance(raw, dict) else {})
+        debug["snapshot_keys"] = sorted(list(s.keys()))[:25]
+        atm = _safe_float(s.get("atm_price"))
+        seen = set()
 
-  cv.addEventListener('wheel', e => {
-    e.preventDefault();
-    const rect = cv.getBoundingClientRect();
-    if (e.clientX - rect.left >= rect.width - PAD_R) {
-      priceZoom = Math.max(0.2, Math.min(8, priceZoom * (e.deltaY > 0 ? 1.12 : 0.89)));
-    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      const panStep = Math.max(2, Math.round(24 / Math.max(MIN_BAR_STEP, barStep)));
-      viewOffset += ((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? -panStep : panStep);
-    } else {
-      const factor = e.deltaY < 0 ? 1.15 : 0.87;
-      barStep = Math.max(MIN_BAR_STEP, Math.min(MAX_BAR_STEP, barStep * factor));
-    }
-    scheduleDraw();
-  }, { passive: false });
+        if isinstance(s.get("gex_data"), dict) and atm and atm > 0:
+            entries = []
+            for k, v in s["gex_data"].items():
+                strike = _safe_float(k)
+                gv = _safe_float(v)
+                if strike is not None and gv is not None and 2500 < strike < 8000:
+                    entries.append((strike, gv))
+            entries.sort(key=lambda x: x[0])
+            best_flip, best_dist = None, float("inf")
+            for i in range(1, len(entries)):
+                p1, g1 = entries[i - 1]
+                p2, g2 = entries[i]
+                if (g1 < 0 and g2 > 0) or (g1 > 0 and g2 < 0):
+                    ratio = abs(g1) / (abs(g1) + abs(g2))
+                    flip_p = p1 + (p2 - p1) * ratio
+                    dist = abs(flip_p - atm)
+                    if dist < best_dist:
+                        best_dist = dist
+                        best_flip = flip_p
+            if best_flip is not None:
+                p = _normalize_otl_price(best_flip, atm, spot_price, cme_price)
+                if p is not None:
+                    seen.add(("Gamma Flip", p))
+                    zones.append({"name": "Gamma Flip", "price": p, "type": "BOTH", "source": "snapshot"})
+                    debug["gamma_flip"] = p
 
-  cv.addEventListener('dblclick', e => { const rect = cv.getBoundingClientRect(); if (e.clientX - rect.left >= rect.width - PAD_R) resetPriceScale(); else resetToLive(); });
-  cv.addEventListener('mousemove', e => {
-    const rect = cv.getBoundingClientRect(); mouseX = e.clientX - rect.left; mouseY = e.clientY - rect.top;
-    if (!isDragging && !isScalingPrice) cv.classList.toggle('ns-resize', mouseX >= rect.width - PAD_R);
-    scheduleDraw();
-    if (isDragging || isScalingPrice || mouseX >= rect.width - PAD_R) { tt.style.display = 'none'; return; }
-    const hit = [...plottedBubbles].reverse().find(b => Math.hypot(mouseX - b.x, mouseY - b.y) <= b.r + 5);
-    if (hit) {
-      const t = hit.trade; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-250, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-140, e.clientY+14)+'px';
-      const tsMs = parseOTLTs(t.timestamp), tsTxt = isNaN(tsMs) ? (t.timestamp||'') : formatBDDateTime(tsMs);
-      tt.innerHTML = `<b style="color:${hit.textCol};font-size:11.5px">${hit.label} (${hit.code}) · ${t.symbol||'GC'}</b><br>Premium: <b>${fmtP(Number(t.premium)||0)}</b> · Lots: <b>${t.size||'-'}</b><br>Strike: <b>$${parseFloat(t.strike||0).toFixed(0)}</b><br>Spot Eq: <b style="color:#facc15">$${hit.spotEq.toFixed(2)}</b><br>GC: $${hit.futPr.toFixed(2)} · Basis: ${hit.basisUsed>=0?'+':''}$${hit.basisUsed.toFixed(2)}<br>${tsTxt}`;
-      return;
-    }
-    const ch = plottedCandles.find(p => Math.abs(mouseX - p.cx) <= p.halfW);
-    if (ch) {
-      const c = ch.candle; tt.style.display = 'block'; tt.style.left = Math.min(window.innerWidth-220, e.clientX+14)+'px'; tt.style.top = Math.min(window.innerHeight-120, e.clientY+14)+'px';
-      tt.innerHTML = `<b>${formatBDTime(c.time, false)} BDT (${currentTF.toUpperCase()})</b><br>O: $${c.open.toFixed(2)} · H: $${c.high.toFixed(2)}<br>L: $${c.low.toFixed(2)} · C: $${c.close.toFixed(2)}<br><span style="color:#00e600">Buy: ${c.buyVol.toFixed(2)}</span> · <span style="color:#ff4d4d">Sell: ${c.sellVol.toFixed(2)}</span><br><b style="color:${c.delta>=0?'#00e600':'#ff4d4d'}">Delta: ${c.delta>=0?'+':''}${c.delta.toFixed(2)}</b>`;
-      return;
-    }
-    tt.style.display = 'none';
-  });
-  cv.addEventListener('mouseleave', () => { mouseX = null; mouseY = null; tt.style.display = 'none'; scheduleDraw(); });
+        candidates = [
+            (("gamma_flip", "zero_gamma", "flip_level", "flip_price"), "Gamma Flip"),
+            (("poc", "max_pain"), "Max Pain / POC"),
+            (("above_poc",), "Above POC"),
+            (("under_poc",), "Under POC"),
+            (("max_1d",), "1D EM Max"),
+            (("min_1d",), "1D EM Min"),
+            (("call_wall",), "Call Wall"),
+            (("put_wall",), "Put Wall"),
+        ]
+        for keys, label in candidates:
+            if label == "Gamma Flip" and debug["gamma_flip"] is not None:
+                continue
+            for k in keys:
+                if k in s:
+                    p = _normalize_otl_price(s.get(k), atm, spot_price, cme_price)
+                    if p is not None and (label, p) not in seen:
+                        seen.add((label, p))
+                        zones.append({"name": label, "price": p, "type": "BOTH", "source": "snapshot"})
+                    break
+    else:
+        debug["snapshot_error"] = str(snap_res.get("error") or "snapshot fetch failed")
 
-  function buildTelegramCaption(side) {
-    const now = Date.now(), spot = document.getElementById('kpiSpot').textContent, cme = document.getElementById('kpiCme').textContent;
-    const entry = document.getElementById('entry').value.trim(), sl = document.getElementById('sl').value.trim(), tp1 = document.getElementById('tp1').value.trim(), tp2 = document.getElementById('tp2').value.trim(), note = document.getElementById('note').value.trim();
-    let lines = [`📊 XAU/USD ${currentTF.toUpperCase()} — ${side==='UPDATE'?'MARKET UPDATE':side+' SIGNAL'}`, `━━━━━━━━━━━━━━━━━━`, `• Spot: ${spot} | CME: ${cme}`, `• Basis Used: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, `• Gamma Flip (Spot): $${futuresToSpot(dynamicFlip).toFixed(2)}`, `• Walls (${activeContract}): ${document.getElementById('qWalls').textContent}`, `• ${document.getElementById('gateTitle').textContent}`];
-    if (side !== 'UPDATE') { lines.push(`━━━━━━━━━━━━━━━━━━`); if (entry) lines.push(`🎯 Entry: ${entry}`); if (sl) lines.push(`🛑 SL: ${sl}`); if (tp1) lines.push(`✅ TP1: ${tp1}`); if (tp2) lines.push(`✅ TP2: ${tp2}`); }
-    if (note) lines.push(`📝 Note: ${note}`);
-    lines.push(`⏰ BD: ${formatBDTime(now, true)} | MT4: ${formatMT4Time(now, true)}`);
-    return lines.join('\n');
-  }
+    contract = ""
+    c_res = _fetch_otl("active-contracts", timeout=10)
+    if c_res.get("ok"):
+        clist = _extract_list(c_res.get("data"))
+        if clist:
+            first = clist[0]
+            if isinstance(first, str):
+                contract = first
+            elif isinstance(first, dict):
+                contract = str(first.get("contract") or first.get("symbol") or first.get("code") or "")
+            contract = "".join(ch for ch in contract if ch.isalnum() or ch in ("_", "-"))
+    else:
+        debug["profile_error"] = str(c_res.get("error") or "active-contracts fetch failed")
 
-  async function sendSig(side) {
-    const st = document.getElementById('sigStatus'); st.textContent = '📸 Capturing chart & sending to @GoldFXZbot...';
-    let chartImage = null; try { chartImage = document.getElementById('chartCanvas').toDataURL('image/png'); } catch (e) { st.textContent = '❌ Chart error: ' + e.message; return; }
-    const detailsText = buildTelegramCaption(side);
-    try {
-      const r = await fetchWithTimeout('/api/send-signal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ side, entry: document.getElementById('entry').value.trim(), sl: document.getElementById('sl').value.trim(), tp1: document.getElementById('tp1').value.trim(), tp2: document.getElementById('tp2').value.trim(), note: detailsText, caption: detailsText, chart_image: chartImage, timeframe: currentTF, contract: activeContract }) }, 20000);
-      const d = await r.json(); st.textContent = d.ok ? '✅ Chart ছবি ও ডিটেইলস @GoldFXZbot-এ পাঠানো হয়েছে!' : '❌ ' + (d.error || d.description);
-    } catch (e) { st.textContent = '❌ Network error: ' + e.message; }
-  }
+    if contract:
+        debug["contract"] = contract
+        p_res = _fetch_otl(f"profile/{contract}?hours=0", timeout=12)
+        if p_res.get("ok") and isinstance(p_res.get("data"), dict):
+            pd = p_res["data"]
+            debug["profile_keys"] = sorted(list(pd.keys()))[:25]
+            atm_p = _safe_float(pd.get("atm_price"))
+            ref = atm_p if (atm_p and atm_p > 0) else (cme_price if _gap_is_valid(spot_price, cme_price) else spot_price)
 
-  document.getElementById('manualOffsetInput').value = manualOffset;
-  document.getElementById('manualBasisInput').value = manualBasisAdj;
-  syncToggleUI(); renderLadder(); renderActiveTradeBadge(); tickClock();
-  loadKlines(true); loadOTL(); loadClusterDelta(); loadCME(); loadContracts(); loadSnapshots(); loadQuantExtra();
-  setInterval(tickClock, 1000);
-  setInterval(() => loadKlines(false), 2000);
-  setInterval(loadOTL, 5000);
-  setInterval(loadClusterDelta, 3000);
-  setInterval(loadSnapshots, 15000);
-  setInterval(loadQuantExtra, 10000);
-  setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000);
-  setInterval(() => loadContractProfile(activeContract), 30000);
-  setInterval(loadCME, 60000);
-  window.addEventListener('resize', scheduleDraw);
-</script>
-</body>
-</html>
+            strikes = pd.get("strikes")
+            calls = pd.get("call") or []
+            puts = pd.get("put") or []
+            if isinstance(strikes, list) and strikes:
+                max_c, max_p = -1.0, -1.0
+                cw_raw, pw_raw = None, None
+                for i, sv in enumerate(strikes):
+                    strike = _safe_float(sv)
+                    if strike is None or strike >= 8000 or strike < ref - 1500:
+                        continue
+                    cv = _safe_float(calls[i] if i < len(calls) else 0, 0.0) or 0.0
+                    pv = _safe_float(puts[i] if i < len(puts) else 0, 0.0) or 0.0
+                    if cv > max_c:
+                        max_c = cv
+                        cw_raw = strike
+                    if pv > max_p:
+                        max_p = pv
+                        pw_raw = strike
+                for val, label, dkey in (
+                    (cw_raw, f"Call Wall ({contract})", "call_wall"),
+                    (pw_raw, f"Put Wall ({contract})", "put_wall"),
+                ):
+                    if val is not None:
+                        p = _normalize_otl_price(val, ref, spot_price, cme_price)
+                        if p is not None:
+                            zones.append({"name": label, "price": p, "type": "BOTH", "source": "profile"})
+                            debug[dkey] = p
+            else:
+                for key, label, dkey in (
+                    ("call_wall", f"Call Wall ({contract})", "call_wall"),
+                    ("put_wall", f"Put Wall ({contract})", "put_wall"),
+                ):
+                    val = pd.get(key)
+                    if isinstance(val, dict):
+                        val = val.get("strike") or val.get("price")
+                    p = _normalize_otl_price(val, ref, spot_price, cme_price)
+                    if p is not None:
+                        zones.append({"name": label, "price": p, "type": "BOTH", "source": "profile"})
+                        debug[dkey] = p
+        else:
+            debug["profile_error"] = str(p_res.get("error") or "profile fetch failed")
+
+    dedup, used = [], set()
+    for z in zones:
+        sig = (z["name"], z["price"])
+        if sig not in used:
+            used.add(sig)
+            dedup.append(z)
+    debug["count"] = len(dedup)
+    return dedup, debug
+
+def process_whale_alerts(trades: list, spot_price: float, cme_price):
+    with state_lock:
+        whale_on = bool(auto_state.get("whale_enabled", WHALE_ENABLED))
+        min_prem = float(auto_state.get("whale_min_premium", WHALE_MIN_PREMIUM))
+        seeded = bool(auto_state.get("whale_seeded", False))
+        sent_ids = list(auto_state.get("sent_whale_ids", []))
+
+    if not whale_on or not trades:
+        return
+
+    if not seeded:
+        with state_lock:
+            seen_seed = list(dict.fromkeys([make_trade_id(t) for t in trades if isinstance(t, dict)]))
+            auto_state["sent_whale_ids"] = seen_seed[-300:]
+            auto_state["whale_seeded"] = True
+            save_state()
+        return
+
+    sent_set = set(sent_ids)
+    new_whales = []
+    for t in trades:
+        if not isinstance(t, dict):
+            continue
+        tid = make_trade_id(t)
+        if tid in sent_set:
+            continue
+        prem = _safe_float(t.get("premium"), 0.0)
+        if prem and prem >= min_prem:
+            new_whales.append((tid, t))
+
+    gap_valid = _gap_is_valid(spot_price, cme_price)
+    for tid, t in reversed(new_whales):
+        prem = _safe_float(t.get("premium"), 0.0)
+        size = t.get("size", "-")
+        strike = _safe_float(t.get("strike"), 0.0) or 0.0
+        symbol = t.get("symbol") or "GC"
+        is_call = str(t.get("instrument_class", "")).upper() == "C"
+        is_long = str(t.get("side", "")).upper() == "LONG"
+
+        if is_long and is_call:
+            action = "🟢 LONG CALL (LC) — <i>Bullish Call Sweep</i>"
+            sentiment = "BULLISH"
+        elif is_long and not is_call:
+            action = "🔴 LONG PUT (LP) — <i>Bearish Put Sweep</i>"
+            sentiment = "BEARISH"
+        elif not is_long and not is_call:
+            action = "🔵 SHORT PUT (SP) — <i>Bullish / Support Hedge</i>"
+            sentiment = "BULLISH (HEDGE)"
+        else:
+            action = "🔵 SHORT CALL (SC) — <i>Bearish / Cap Hedge</i>"
+            sentiment = "BEARISH (HEDGE)"
+
+        gap_line = ""
+        spot_equiv_line = ""
+        if gap_valid and spot_price:
+            cme_gap = cme_price - spot_price
+            spot_equiv = strike - cme_gap if strike > 0 else 0.0
+            spot_equiv_line = f"🎯 <b>Spot Equiv. Strike:</b> <b>${spot_equiv:.2f}</b>\n"
+            gap_line = f"💱 <b>Gold Spot:</b> ${spot_price:.2f} | <b>CME:</b> ${cme_price:.2f} (Gap: {cme_gap:+.2f})\n"
+        elif spot_price:
+            gap_line = f"💱 <b>Gold Spot:</b> ${spot_price:.2f}\n"
+
+        ts_epoch = _parse_ts_to_epoch(t.get("timestamp"))
+        if ts_epoch is not None:
+            bd_time = datetime.fromtimestamp(ts_epoch, tz=BD_TZ).strftime("%I:%M:%S %p BD")
+        else:
+            bd_time = datetime.now(BD_TZ).strftime("%I:%M:%S %p BD")
+
+        prem_k = f"${prem/1e6:.2f}M" if prem >= 1e6 else f"${round(prem/1e3)}k"
+        msg = (
+            f"🐋 <b>GOLD WHALE ALERT — INSTITUTIONAL FLOW</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"💰 <b>Premium:</b> ${prem:,.0f} ({prem_k})\n"
+            f"⚡ <b>Action:</b> {action}\n"
+            f"📌 <b>Contract:</b> {_esc(symbol)} | <b>Size:</b> {_esc(size)} Lots\n"
+            f"🏁 <b>Option Strike (CME):</b> ${strike:.2f}\n"
+            f"{spot_equiv_line}"
+            f"{gap_line}"
+            f"📊 <b>Flow Sentiment:</b> <b>{sentiment}</b>\n"
+            f"⏰ <b>Execution:</b> {bd_time}\n"
+            f"━━━━━━━━━━━━━━\n<i>Whale Radar (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        if res.get("ok"):
+            with state_lock:
+                if tid not in sent_set:
+                    sent_ids.append(tid)
+                    sent_set.add(tid)
+                auto_state["sent_whale_ids"] = sent_ids[-300:]
+                auto_state["last_whale_at"] = bd_time
+                save_state()
+
+def check_and_manage_trade(price: float):
+    with state_lock:
+        trade = dict(auto_state["active_trade"]) if auto_state.get("active_trade") else None
+    if not trade:
+        return
+
+    side = trade["side"]
+    entry = float(trade["entry"])
+    sl = float(trade["sl"])
+    tp1 = float(trade["tp1"])
+    tp2 = float(trade["tp2"])
+    be_sent = bool(trade.get("be_sent", False))
+    tp1_hit = bool(trade.get("tp1_hit", False))
+    move = (price - entry) if side == "BUY" else (entry - price)
+
+    hit_sl_raw = (price <= sl) if side == "BUY" else (price >= sl)
+    hit_tp2_raw = (price >= tp2) if side == "BUY" else (price <= tp2)
+    hit_tp1_raw = (not tp1_hit) and ((price >= tp1) if side == "BUY" else (price <= tp1))
+    hit_be_raw = (not be_sent) and (move >= BE_TRIGGER)
+
+    if _bump_confirm("active_sl", hit_sl_raw):
+        _reset_confirms("active_sl", "active_tp2", "active_tp1", "active_be")
+        is_be_sl = be_sent and (
+            (side == "BUY" and sl >= entry - 0.05) or (side == "SELL" and sl <= entry + 0.05)
+        )
+        if is_be_sl and move >= -0.30:
+            title = "⚪ <b>BREAKEVEN HIT — CLOSED RISK FREE</b>"
+            close_reason = "BE"
+        elif is_be_sl and move < -0.30:
+            title = "🟠 <b>BREAKEVEN SLIPPED — CLOSED IN LOSS</b>"
+            close_reason = "BE_LOSS"
+        else:
+            title = "🛑 <b>SL HIT — TRADE CLOSED</b>"
+            close_reason = "SL"
+        msg = (
+            f"{title}\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Entry:</b> ${entry:.2f}\n"
+            f"🎯 <b>SL Level:</b> ${sl:.2f} | <b>Exit:</b> ${price:.2f}\n"
+            f"💵 <b>Net Move:</b> {_fmt_pnl(move)}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        if res.get("ok"):
+            with state_lock:
+                auto_state["active_trade"] = None
+                auto_state["last_closed_at"] = time.time()
+                auto_state["last_close_reason"] = close_reason
+                save_state()
+        return
+
+    if _bump_confirm("active_tp2", hit_tp2_raw):
+        _reset_confirms("active_sl", "active_tp2", "active_tp1", "active_be")
+        msg = (
+            f"🏆 <b>TP2 FULL HIT — GOLD {side} CLOSED</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"🎯 <b>Exit:</b> ${price:.2f} ({_fmt_pnl(move)})\n"
+            f"📍 <b>Entry was:</b> ${entry:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        if res.get("ok"):
+            with state_lock:
+                auto_state["active_trade"] = None
+                auto_state["last_closed_at"] = time.time()
+                auto_state["last_close_reason"] = "TP2"
+                save_state()
+        return
+
+    if _bump_confirm("active_tp1", hit_tp1_raw):
+        _reset_confirms("active_tp1", "active_be")
+        new_sl = round(entry + BE_LOCK_OFFSET, 2) if side == "BUY" else round(entry - BE_LOCK_OFFSET, 2)
+        msg = (
+            f"✅ <b>TP1 HIT — GOLD {side}</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"🎯 <b>TP1 Reached:</b> ${price:.2f} ({_fmt_pnl(move)})\n"
+            f"💡 <b>Action:</b> Book partial profit &amp; set SL to <b>${new_sl:.2f}</b> (BE +${BE_LOCK_OFFSET:.2f})\n"
+            f"🎯 <b>Next TP2:</b> ${tp2:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        if res.get("ok"):
+            with state_lock:
+                if auto_state.get("active_trade"):
+                    auto_state["active_trade"]["tp1_hit"] = True
+                    auto_state["active_trade"]["be_sent"] = True
+                    auto_state["active_trade"]["sl"] = new_sl
+                    save_state()
+        return
+
+    if _bump_confirm("active_be", hit_be_raw):
+        _reset_confirms("active_be")
+        new_sl = round(entry + BE_LOCK_OFFSET, 2) if side == "BUY" else round(entry - BE_LOCK_OFFSET, 2)
+        msg = (
+            f"🛡️ <b>BREAKEVEN UPDATE — GOLD {side}</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📍 <b>Entry:</b> ${entry:.2f}\n"
+            f"💰 <b>Current Price:</b> ${price:.2f} ({_fmt_pnl(move)})\n"
+            f"🔄 <b>Action:</b> Move SL to <b>${new_sl:.2f}</b> (BE +${BE_LOCK_OFFSET:.2f} cushion)\n"
+            f"🎯 <b>Target TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Risk Manager (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        if res.get("ok"):
+            with state_lock:
+                if auto_state.get("active_trade"):
+                    auto_state["active_trade"]["be_sent"] = True
+                    auto_state["active_trade"]["sl"] = new_sl
+                    save_state()
+
+def check_pending_setup(price: float, flow_metrics: dict):
+    with state_lock:
+        setup = dict(auto_state["pending_setup"]) if auto_state.get("pending_setup") else None
+    if not setup:
+        return
+
+    side = setup["side"]
+    z_low = float(setup["zone_low"])
+    z_high = float(setup["zone_high"])
+    sl = float(setup["sl"])
+    tp1 = float(setup["tp1"])
+    tp2 = float(setup["tp2"])
+    created_ts = float(setup["created_ts"])
+    now = time.time()
+
+    if now - created_ts >= PENDING_EXPIRY_SECONDS:
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss")
+        msg = (
+            f"⌛ <b>SETUP EXPIRED — UNFILLED (OCO)</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Zone:</b> ${z_low:.2f} – ${z_high:.2f}\n"
+            f"💱 <b>Spot Now:</b> ${price:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        with state_lock:
+            auto_state["pending_setup"] = None
+            save_state()
+        return
+
+    inv_raw = (price <= sl) if side == "BUY" else (price >= sl)
+    if _bump_confirm("pending_inv", inv_raw):
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss")
+        msg = (
+            f"❌ <b>SETUP CANCELLED — SL BREACHED BEFORE FILL</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Zone:</b> ${z_low:.2f} – ${z_high:.2f}\n"
+            f"🛑 <b>SL:</b> ${sl:.2f} | <b>Spot:</b> ${price:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        with state_lock:
+            auto_state["pending_setup"] = None
+            save_state()
+        return
+
+    miss_raw = (price >= tp1) if side == "BUY" else (price <= tp1)
+    if _bump_confirm("pending_miss", miss_raw):
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss")
+        msg = (
+            f"⌛ <b>SETUP CANCELLED — TP1 REACHED BEFORE FILL (OCO)</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Zone:</b> ${z_low:.2f} – ${z_high:.2f}\n"
+            f"🎯 <b>TP1:</b> ${tp1:.2f} | <b>Spot:</b> ${price:.2f}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        with state_lock:
+            auto_state["pending_setup"] = None
+            save_state()
+        return
+
+    opp_bias = "BEAR" if side == "BUY" else "BULL"
+    if flow_metrics.get("bias") == opp_bias:
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss")
+        msg = (
+            f"⚠️ <b>SETUP CANCELLED — OTL FLOW FLIPPED ({opp_bias})</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📌 <b>Side:</b> {side} | <b>Zone:</b> ${z_low:.2f} – ${z_high:.2f}\n"
+            f"📊 <b>New Flow Ratio:</b> {flow_metrics.get('ratio_str', '--')}\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        with state_lock:
+            auto_state["pending_setup"] = None
+            save_state()
+        return
+
+    in_zone = (z_low <= price <= z_high)
+    if _bump_confirm("pending_fill", in_zone):
+        _reset_confirms("pending_fill", "pending_inv", "pending_miss", "active_sl", "active_tp1", "active_tp2", "active_be")
+        fill_entry = round(price, 2)
+        emoji = "🟢" if side == "BUY" else "🔴"
+        msg = (
+            f"⚡ <b>ENTRY ZONE FILLED — {emoji} GOLD {side} ACTIVE</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📍 <b>Filled Entry:</b> ${fill_entry:.2f} (Zone ${z_low:.2f}–${z_high:.2f})\n"
+            f"🛑 <b>Hard SL:</b> ${sl:.2f}\n"
+            f"🎯 <b>TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
+            f"🛡️ <b>BE Trigger:</b> +${BE_TRIGGER:.2f} (locks +${BE_LOCK_OFFSET:.2f})\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Signal Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        if res.get("ok"):
+            with state_lock:
+                auto_state["pending_setup"] = None
+                auto_state["active_trade"] = {
+                    "side": side,
+                    "zone": setup["zone"],
+                    "entry": fill_entry,
+                    "sl": sl,
+                    "tp1": tp1,
+                    "tp2": tp2,
+                    "be_sent": False,
+                    "tp1_hit": False,
+                    "opened_at": datetime.now(BD_TZ).strftime("%Y-%m-%d %H:%M:%S BDT"),
+                }
+                save_state()
+
+def _set_gate(status: str, reason: str):
+    with state_lock:
+        auto_state["gate_status"] = status
+        auto_state["gate_reason"] = reason
+
+def evaluate_and_open_signal(price: float, flow_metrics: dict, market_ctx: dict, struct_zones: list, splash_zones: list, enabled: bool, quant_extra: dict = None):
+    now = time.time()
+    with state_lock:
+        if auto_state.get("active_trade") is not None:
+            auto_state["gate_status"] = "ACTIVE_TRADE"
+            auto_state["gate_reason"] = "Managing open trade"
+            return
+        if auto_state.get("pending_setup") is not None:
+            auto_state["gate_status"] = "PENDING_SETUP"
+            auto_state["gate_reason"] = "Waiting for Entry Zone fill"
+            return
+        last_closed = float(auto_state.get("last_closed_at") or 0.0)
+        last_reason = str(auto_state.get("last_close_reason") or "")
+        cooldowns = {k: float(v) for k, v in auto_state.get("zone_cooldowns", {}).items() if now - float(v) < 86400}
+        auto_state["zone_cooldowns"] = cooldowns
+
+    req_cd = SL_COOLDOWN_SECONDS if last_reason in ("SL", "BE_LOSS") else COOLDOWN_SECONDS
+    if last_closed > 0 and (now - last_closed) < req_cd:
+        rem = int(req_cd - (now - last_closed))
+        _set_gate("COOLDOWN", f"Post-{last_reason or 'close'} cooldown ({rem}s left)")
+        return
+
+    bias = flow_metrics.get("bias", "NEUTRAL")
+    if bias == "NEUTRAL":
+        _set_gate("BLOCKED_FLOW", flow_metrics.get("reason", "Neutral flow"))
+        return
+
+    side = "BUY" if bias == "BULL" else "SELL"
+
+    if REQUIRE_QUANT_PROB_FILTER and quant_extra and quant_extra.get("ok"):
+        p_val = quant_extra.get("prob_bull") if side == "BUY" else quant_extra.get("prob_bear")
+        if p_val is not None and p_val < MIN_QUANT_PROB_PCT:
+            _set_gate("BLOCKED_QUANT_PROB", f"CSV {side} prob {p_val}% < {MIN_QUANT_PROB_PCT}%")
+            return
+
+    if side == "BUY":
+        for sz in splash_zones:
+            if sz["type"] == "SELL" and (price - 1.50 <= sz["price"] <= price + OPP_ZONE_BLOCK_DIST):
+                _set_gate("BLOCKED_SELL_ZONE", f"Overhead {sz['name']} (net ${sz['net']:,.0f}) blocks BUY")
+                return
+    else:
+        for sz in splash_zones:
+            if sz["type"] == "BUY" and (price - OPP_ZONE_BLOCK_DIST <= sz["price"] <= price + 1.50):
+                _set_gate("BLOCKED_BUY_ZONE", f"Support {sz['name']} (net ${sz['net']:,.0f}) blocks SELL")
+                return
+
+    if REQUIRE_TREND_FILTER:
+        if not market_ctx.get("ok"):
+            _set_gate("BLOCKED_MARKET_FEED", market_ctx.get("reason", "5m trend feed unavailable"))
+            return
+        if market_ctx.get("trend") != side:
+            _set_gate("BLOCKED_TREND", f"5m trend ({market_ctx.get('source', '')}) is {market_ctx.get('trend')} (need {side})")
+            return
+        m15 = float(market_ctx.get("mom_15m") or 0.0)
+        m30 = float(market_ctx.get("mom_30m") or 0.0)
+        if side == "BUY" and (m15 <= -MOM_BLOCK_15M or m30 <= -MOM_BLOCK_30M):
+            _set_gate("BLOCKED_MOMENTUM", f"Opposing drop mom15={m15:+.2f}, mom30={m30:+.2f}")
+            return
+        if side == "SELL" and (m15 >= MOM_BLOCK_15M or m30 >= MOM_BLOCK_30M):
+            _set_gate("BLOCKED_MOMENTUM", f"Opposing rally mom15={m15:+.2f}, mom30={m30:+.2f}")
+            return
+
+    all_zones = list(splash_zones) + list(struct_zones)
+    if not all_zones:
+        _set_gate("WAITING_DYNAMIC_ZONES", "No live OTL structural or splash zones loaded yet")
+        return
+
+    matches = [
+        z for z in all_zones
+        if z.get("type") in (side, "BOTH") and abs(price - float(z["price"])) <= ZONE_TOLERANCE
+    ]
+    if not matches:
+        nearest = min(all_zones, key=lambda z: abs(price - float(z["price"])))
+        _set_gate(
+            "WAITING_ZONE",
+            f"{side} aligned, spot ${price:.2f} > ±${ZONE_TOLERANCE:.2f} from nearest zone ({nearest['name']} ${nearest['price']:.2f})",
+        )
+        return
+
+    matches.sort(key=lambda z: (0 if z.get("source") == "splash" else 1, abs(price - float(z["price"]))))
+
+    bucket = int(round(price / 5.0) * 5)
+    b_key = f"{side}:B{bucket}"
+    selected = None
+    for z in matches:
+        z_key = f"{side}:{z['name']}"
+        if (now - cooldowns.get(z_key, 0.0) >= ZONE_COOLDOWN_SECONDS) and (now - cooldowns.get(b_key, 0.0) >= ZONE_COOLDOWN_SECONDS):
+            selected = (z, z_key)
+            break
+
+    if not selected:
+        _set_gate("BLOCKED_ZONE_COOLDOWN", f"Zone/bucket {b_key} on {ZONE_COOLDOWN_SECONDS // 60}m cooldown")
+        return
+
+    z, z_key = selected
+    if not enabled:
+        _set_gate(f"READY_PAUSED_{side}", f"Signal ready at {z['name']} (${z['price']:.2f}) but auto engine paused")
+        return
+
+    ratio_str = flow_metrics.get("ratio_str", "--")
+    r_bull = flow_metrics.get("recent_bull", 0.0) / 1e6
+    r_bear = flow_metrics.get("recent_bear", 0.0) / 1e6
+    vwap_val = market_ctx.get("dvwap_spot")
+    vwap_txt = f"D-VWAP ${vwap_val:.2f}" if vwap_val is not None else "EMA20/50"
+    conf_line = f"{_esc(z['name'])} (${z['price']:.2f}) + {ratio_str} {bias} Flow + {vwap_txt}"
+
+    quant_line = ""
+    if quant_extra and quant_extra.get("ok"):
+        vf = quant_extra.get("vanna_flip")
+        ts_st = quant_extra.get("ts_state", "--")
+        pb = quant_extra.get("prob_bull")
+        pr = quant_extra.get("prob_bear")
+        vf_txt = f"${vf:.1f}" if vf is not None else "--"
+        quant_line = f"🧠 <b>Quant:</b> {ts_st} | Vanna Flip {vf_txt} | Bear {pr}% / Bull {pb}%\n"
+
+    emoji = "🟢" if side == "BUY" else "🔴"
+
+    if AUTO_ENTRY_MODE == "PULLBACK":
+        if side == "BUY":
+            anchor_high = min(price - PULLBACK_OFFSET, float(z["price"]) + 1.00)
+            zone_high = round(max(price - MAX_PENDING_DISTANCE, min(price - 0.50, anchor_high)), 2)
+            zone_low = round(zone_high - ENTRY_ZONE_WIDTH, 2)
+            entry_mid = round((zone_low + zone_high) / 2.0, 2)
+            sl = round(entry_mid - SL_POINTS, 2)
+            tp1 = round(entry_mid + TP1_POINTS, 2)
+            tp2 = round(entry_mid + TP2_POINTS, 2)
+        else:
+            anchor_low = max(price + PULLBACK_OFFSET, float(z["price"]) - 1.00)
+            zone_low = round(min(price + MAX_PENDING_DISTANCE, max(price + 0.50, anchor_low)), 2)
+            zone_high = round(zone_low + ENTRY_ZONE_WIDTH, 2)
+            entry_mid = round((zone_low + zone_high) / 2.0, 2)
+            sl = round(entry_mid + SL_POINTS, 2)
+            tp1 = round(entry_mid - TP1_POINTS, 2)
+            tp2 = round(entry_mid - TP2_POINTS, 2)
+
+        rr1 = TP1_POINTS / SL_POINTS
+        rr2 = TP2_POINTS / SL_POINTS
+        msg = (
+            f"{emoji} <b>AUTO GOLD {side} SETUP — PULLBACK ZONE</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"📍 <b>Entry Zone:</b> ${zone_low:.2f} – ${zone_high:.2f} (${ENTRY_ZONE_WIDTH:.2f})\n"
+            f"🛑 <b>Hard SL (mid):</b> ${sl:.2f} (-${SL_POINTS:.2f})\n"
+            f"🎯 <b>TP1 (mid):</b> ${tp1:.2f} (+${TP1_POINTS:.2f} | {rr1:.2f}:1)\n"
+            f"🎯 <b>TP2 (mid):</b> ${tp2:.2f} (+${TP2_POINTS:.2f} | {rr2:.2f}:1)\n"
+            f"🧩 <b>Confluence:</b> {conf_line}\n"
+            f"📊 <b>OTL {FLOW_WINDOW_MINUTES}m Flow:</b> Bull ${r_bull:.2f}M vs Bear ${r_bear:.2f}M ({ratio_str})\n"
+            f"{quant_line}"
+            f"⚡ <b>Live Spot:</b> ${price:.2f} | OCO • BE @ +${BE_TRIGGER:.2f} • Exp {PENDING_EXPIRY_SECONDS // 60}m\n"
+            f"━━━━━━━━━━━━━━\n<i>Auto Engine (@GoldFXZbot)</i>"
+        )
+        res = send_telegram_message(msg)
+        _record_tg_result(res)
+        if res.get("ok"):
+            with state_lock:
+                auto_state["pending_setup"] = {
+                    "side": side,
+                    "zone": z["name"],
+                    "zone_low": zone_low,
+                    "zone_high": zone_high,
+                    "entry_mid": entry_mid,
+                    "sl": sl,
+                    "tp1": tp1,
+                    "tp2": tp2,
+                    "created_ts": now,
+                    "created_at": datetime.now(BD_TZ).strftime("%Y-%m-%d %H:%M:%S BDT"),
+                }
+                auto_state["zone_cooldowns"][z_key] = now
+                auto_state["zone_cooldowns"][b_key] = now
+                auto_state["last_signal_zone"] = z["name"]
+                auto_state["gate_status"] = f"PENDING_{side}"
+                auto_state["gate_reason"] = f"Sent pullback zone ${zone_low:.2f}-${zone_high:.2f}"
+                save_state()
+        return
+
+    entry = round(price, 2)
+    if side == "BUY":
+        sl = round(entry - SL_POINTS, 2)
+        tp1 = round(entry + TP1_POINTS, 2)
+        tp2 = round(entry + TP2_POINTS, 2)
+    else:
+        sl = round(entry + SL_POINTS, 2)
+        tp1 = round(entry - TP1_POINTS, 2)
+        tp2 = round(entry - TP2_POINTS, 2)
+
+    msg = (
+        f"{emoji} <b>AUTO GOLD {side} SIGNAL</b>\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"🧩 <b>Confluence:</b> {conf_line}\n"
+        f"📊 <b>OTL {FLOW_WINDOW_MINUTES}m Flow:</b> Bull ${r_bull:.2f}M vs Bear ${r_bear:.2f}M ({ratio_str})\n"
+        f"{quant_line}"
+        f"💵 <b>Entry:</b> ${entry:.2f}\n"
+        f"🛑 <b>SL:</b> ${sl:.2f}\n"
+        f"🎯 <b>TP1:</b> ${tp1:.2f} | <b>TP2:</b> ${tp2:.2f}\n"
+        f"🛡️ <b>BE Trigger:</b> +${BE_TRIGGER:.2f} (locks +${BE_LOCK_OFFSET:.2f})\n"
+        f"━━━━━━━━━━━━━━\n<i>Auto Engine (@GoldFXZbot)</i>"
+    )
+    res = send_telegram_message(msg)
+    _record_tg_result(res)
+    if res.get("ok"):
+        _reset_confirms("active_sl", "active_tp1", "active_tp2", "active_be")
+        with state_lock:
+            auto_state["active_trade"] = {
+                "side": side,
+                "zone": z["name"],
+                "entry": entry,
+                "sl": sl,
+                "tp1": tp1,
+                "tp2": tp2,
+                "be_sent": False,
+                "tp1_hit": False,
+                "opened_at": datetime.now(BD_TZ).strftime("%Y-%m-%d %H:%M:%S BDT"),
+            }
+            auto_state["zone_cooldowns"][z_key] = now
+            auto_state["zone_cooldowns"][b_key] = now
+            auto_state["last_signal_zone"] = z["name"]
+            auto_state["gate_status"] = f"ACTIVE_{side}"
+            auto_state["gate_reason"] = f"Opened market {side} at ${entry:.2f}"
+            save_state()
+
+def auto_signal_loop():
+    last_otl_fetch = 0.0
+    last_cme_fetch = 0.0
+    last_zones_fetch = 0.0
+    last_csv_fetch = 0.0
+
+    cached_cme = None
+    cached_flow = {"bias": "NEUTRAL", "reason": "Waiting for OTL data"}
+    cached_splash_zones = []
+    cached_struct_zones = []
+    cached_market_ctx = {"ok": False, "reason": "Waiting for 5m trend data"}
+    cached_quant_extra = {"ok": False}
+
+    while True:
+        try:
+            with state_lock:
+                enabled = bool(auto_state.get("enabled", AUTO_ENABLED))
+
+            gp = get_gold_price()
+            raw_price = _safe_float(gp.get("price"))
+            source = str(gp.get("source") or "")
+
+            if raw_price and raw_price > 0:
+                price, guard_err = sanitize_price(raw_price, source)
+                if price is None:
+                    with state_lock:
+                        auto_state["last_error"] = guard_err
+                        auto_state["last_check"] = datetime.now(BD_TZ).strftime("%H:%M:%S BDT")
+                    time.sleep(CHECK_INTERVAL)
+                    continue
+
+                with state_lock:
+                    auto_state["last_price"] = price
+                    auto_state["last_price_source"] = source
+                    auto_state["last_check"] = datetime.now(BD_TZ).strftime("%H:%M:%S BDT")
+                    auto_state["last_error"] = ""
+
+                now = time.time()
+
+                if now - last_csv_fetch >= 10:
+                    last_csv_fetch = now
+                    cached_quant_extra = read_quant_extra_csv(QUANT_CSV_PATH)
+                    with state_lock:
+                        auto_state["quant_extra"] = cached_quant_extra
+
+                if now - last_cme_fetch >= 60:
+                    cached_market_ctx = fetch_market_context(price)
+                    if cached_market_ctx.get("ok"):
+                        last_cme_fetch = now
+                        if cached_market_ctx.get("cme_close") is not None:
+                            cached_cme = float(cached_market_ctx["cme_close"])
+                            with state_lock:
+                                auto_state["last_cme"] = cached_cme
+                        with state_lock:
+                            auto_state["market_ctx"] = cached_market_ctx
+                            auto_state["market_error"] = ""
+                    else:
+                        last_cme_fetch = now - 45
+                        with state_lock:
+                            auto_state["market_ctx"] = cached_market_ctx
+                            auto_state["market_error"] = str(cached_market_ctx.get("reason") or "5m market feed error")
+
+                if now - last_otl_fetch >= 25:
+                    otl_res = get_otl_bubbles()
+                    if otl_res.get("ok"):
+                        last_otl_fetch = now
+                        trades = _extract_list(otl_res.get("trades"))
+                        cached_flow, cached_splash_zones = calc_flow_metrics(trades, price, cached_cme)
+                        with state_lock:
+                            auto_state["last_bias"] = cached_flow["bias"]
+                            auto_state["flow_metrics"] = cached_flow
+                            auto_state["splash_zones"] = cached_splash_zones[:20]
+                            auto_state["otl_error"] = ""
+                        process_whale_alerts(trades, price, cached_cme)
+                    else:
+                        last_otl_fetch = now - 15
+                        with state_lock:
+                            auto_state["otl_error"] = str(otl_res.get("error") or "OTL fetch error")
+
+                if now - last_zones_fetch >= 60:
+                    cached_struct_zones, z_debug = fetch_structural_zones(price, cached_cme)
+                    err_parts = [x for x in (z_debug.get("snapshot_error"), z_debug.get("profile_error")) if x]
+                    if cached_struct_zones:
+                        last_zones_fetch = now
+                    else:
+                        last_zones_fetch = now - 40
+                    with state_lock:
+                        auto_state["dynamic_zones"] = cached_struct_zones
+                        auto_state["zone_debug"] = z_debug
+                        auto_state["zones_error"] = " | ".join(err_parts)
+
+                with state_lock:
+                    has_active = auto_state.get("active_trade") is not None
+                    has_pending = auto_state.get("pending_setup") is not None
+
+                if has_active:
+                    check_and_manage_trade(price)
+                elif has_pending:
+                    check_pending_setup(price, cached_flow)
+                else:
+                    evaluate_and_open_signal(
+                        price,
+                        cached_flow,
+                        cached_market_ctx,
+                        cached_struct_zones,
+                        cached_splash_zones,
+                        enabled,
+                        cached_quant_extra,
+                    )
+            else:
+                with state_lock:
+                    auto_state["last_error"] = str(gp.get("error") or "Gold price fetch failed")
+        except Exception as e:
+            with state_lock:
+                auto_state["last_error"] = str(e)
+            print("Auto signal error:", e)
+        time.sleep(CHECK_INTERVAL)
+
+@app.on_event("startup")
+def start_auto_engine():
+    load_state()
+    _load_mt4_history()
+    t = threading.Thread(target=auto_signal_loop, daemon=True)
+    t.start()
+
+# ================= STATUS & CONTROL ENDPOINTS =================
+@app.get("/health")
+def health():
+    with mt4_candles_lock:
+        counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
+        mt4_ok = bool(MT4_META.get("ok"))
+    with state_lock:
+        return {
+            "ok": True,
+            "price": auto_state.get("last_price"),
+            "gate_status": auto_state.get("gate_status"),
+            "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
+            "mt4_candles_ok": mt4_ok,
+            "mt4_candles_counts": counts,
+            "last_check": auto_state.get("last_check"),
+        }
+
+@app.get("/api/auto-status")
+def get_auto_status():
+    with state_lock:
+        return {
+            **auto_state,
+            "sent_whales_count": len(auto_state.get("sent_whale_ids", [])),
+        }
+
+@app.get("/api/auto-gate")
+def get_auto_gate():
+    with mt4_candles_lock:
+        counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
+        mt4_ok = bool(MT4_META.get("ok"))
+    with state_lock:
+        return {
+            "enabled": auto_state.get("enabled"),
+            "entry_mode": auto_state.get("entry_mode"),
+            "tg_configured": bool(BOT_TOKEN and CHANNEL_ID),
+            "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE),
+            "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
+            "mt4_candles_ok": mt4_ok,
+            "mt4_candles_counts": counts,
+            "config": {
+                "flow_window_min": FLOW_WINDOW_MINUTES,
+                "flow_ratio_min": FLOW_RATIO_MIN,
+                "min_flow_trades": MIN_FLOW_TRADES,
+                "min_side_premium": MIN_SIDE_PREMIUM,
+                "zone_tolerance": ZONE_TOLERANCE,
+                "splash_zone_min_net": SPLASH_ZONE_MIN_NET,
+                "require_trend_filter": REQUIRE_TREND_FILTER,
+                "require_quant_prob_filter": REQUIRE_QUANT_PROB_FILTER,
+            },
+            "price": auto_state.get("last_price"),
+            "price_source": auto_state.get("last_price_source"),
+            "cme": auto_state.get("last_cme"),
+            "gate_status": auto_state.get("gate_status"),
+            "gate_reason": auto_state.get("gate_reason"),
+            "flow": auto_state.get("flow_metrics"),
+            "market": auto_state.get("market_ctx"),
+            "quant_extra": auto_state.get("quant_extra"),
+            "splash_zones": auto_state.get("splash_zones", [])[:8],
+            "dynamic_zones": auto_state.get("dynamic_zones", []),
+            "zone_debug": auto_state.get("zone_debug", {}),
+            "active_trade": auto_state.get("active_trade"),
+            "pending_setup": auto_state.get("pending_setup"),
+            "errors": {
+                "last_error": auto_state.get("last_error"),
+                "otl_error": auto_state.get("otl_error"),
+                "market_error": auto_state.get("market_error"),
+                "zones_error": auto_state.get("zones_error"),
+                "tg_error": auto_state.get("tg_error"),
+            },
+            "last_check": auto_state.get("last_check"),
+        }
+
+@app.post("/api/auto-toggle")
+def toggle_auto_signal():
+    with state_lock:
+        auto_state["enabled"] = not auto_state.get("enabled", True)
+        save_state()
+        return {"ok": True, "enabled": auto_state["enabled"]}
+
+@app.get("/api/auto-reset")
+def reset_auto_trade(clear_cooldowns: bool = False):
+    with state_lock:
+        auto_state["active_trade"] = None
+        auto_state["pending_setup"] = None
+        auto_state["last_closed_at"] = 0.0
+        auto_state["last_close_reason"] = ""
+        if clear_cooldowns:
+            auto_state["zone_cooldowns"] = {}
+        _reset_confirms("active_sl", "active_tp1", "active_tp2", "active_be", "pending_fill", "pending_inv", "pending_miss")
+        save_state()
+        return {"ok": True, "message": "Active trade & pending setup cleared."}
+
+@app.get("/")
+def dashboard():
+    return FileResponse("index.html")
