@@ -1457,7 +1457,8 @@
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
     // FP Markets MT4 Volume Profile / MarketProfile (Exact Mirror - FIXED)
-    if (OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
+      if (currentTF === '1m' && OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
+
       ctx.save();
       const mqlColorToHex = (c) => {
         const n = Number(c);
