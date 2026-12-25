@@ -427,7 +427,7 @@
           <span><span class="leg-dot" style="background:#ff2a2a"></span><span style="color:#ff5252">▼ SELL (LP)</span></span>
           <span style="color:#e2e8f0">--- D-VWAP</span>
           <span style="color:#22d3ee">— SMA200</span>
-          <span id="viewInfo" onclick="resetToLive()" title="Drag anywhere: Free Pan | Wheel: Zoom | Double-click: Reset" style="color:#22c55e;margin-left:auto">LIVE</span>
+          <span id="viewInfo" onclick="resetToLive()" title="Wheel: Zoom Candle Gap | Shift+Wheel or Drag: Pan All History | Double-click: Reset" style="color:#22c55e;margin-left:auto">LIVE</span>
         </div>
         <div class="chart-box">
           <canvas id="chartCanvas"></canvas>
@@ -482,11 +482,11 @@
   const MT4_OFFSET_MS = 2 * 60 * 60 * 1000;
   const TF_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000 };
   const DEFAULT_VIEW_COUNT = 120;
-  const MIN_VIEW_COUNT = 15;
+  const MIN_VIEW_COUNT = 8;
 
+  // FIXED: Allow zooming out to see ALL available candles with no artificial 180/240 cap
   function maxViewCount() {
-    const cap = currentTF === '1m' ? 180 : 240;
-    return Math.max(MIN_VIEW_COUNT, Math.min(cap, rawCandles.length || cap));
+    return Math.max(MIN_VIEW_COUNT, rawCandles.length || DEFAULT_VIEW_COUNT);
   }
 
   function formatBDTime(tsMs, withSeconds = false) {
@@ -629,7 +629,7 @@
         updateMsg = `🎯 TP2 HIT (+$${(t.tp2 - t.entryMid).toFixed(1)}) on BUY! Trade Closed in FULL PROFIT!`;
         closeTrade = true;
       } else if (p <= t.sl) {
-        updateMsg = t.tp1Hit ? `🔒 BREAKEVEN (BE) HIT at $${t.sl.toFixed(1)} on BUY. TP1 already secured.` : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on BUY.`;
+        updateMsg = t.tp1Hit ? `🔒 BREAVEN (BE) HIT at $${t.sl.toFixed(1)} on BUY. TP1 already secured.` : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on BUY.`;
         closeTrade = true;
       }
     } else if (t.side === 'SELL') {
@@ -641,7 +641,7 @@
         updateMsg = `🎯 TP2 HIT (+$${(t.entryMid - t.tp2).toFixed(1)}) on SELL! Trade Closed in FULL PROFIT!`;
         closeTrade = true;
       } else if (p >= t.sl) {
-        updateMsg = t.tp1Hit ? `🔒 BREAKEVEN (BE) HIT at $${t.sl.toFixed(1)} on SELL. TP1 already secured.` : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on SELL.`;
+        updateMsg = t.tp1Hit ? `🔒 BREAVEN (BE) HIT at $${t.sl.toFixed(1)} on SELL. TP1 already secured.` : `🛑 STOP LOSS (SL) HIT at $${t.sl.toFixed(1)} on SELL.`;
         closeTrade = true;
       }
     }
@@ -656,7 +656,7 @@
   let lastLadderRender = 0, latestDVWAP = null;
   let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
   let closedVersion = 1, baseCache = null, vpCacheKey = '';
-  let viewCount = DEFAULT_VIEW_COUNT, viewOffset = -10, priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
+  let viewCount = DEFAULT_VIEW_COUNT, viewOffset = -2, priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
   let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
 
@@ -934,7 +934,7 @@
   function setTF(tf) {
     currentTF = tf;
     document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf));
-    viewOffset = -10;
+    viewOffset = -2;
     priceZoom = 1.0;
     pricePan = 0.0;
     if (baseMT4Candles.length) {
@@ -944,7 +944,7 @@
     }
   }
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
-  function resetToLive() { viewOffset = -10; viewCount = DEFAULT_VIEW_COUNT; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
+  function resetToLive() { viewOffset = -2; viewCount = DEFAULT_VIEW_COUNT; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
   function toggleOpt(key) { OPTS[key] = !OPTS[key]; syncToggleUI(); scheduleDraw(); }
 
   function renderLadder() {
@@ -1343,9 +1343,14 @@
     document.getElementById('statBuyVol').textContent = pack.totalBuy.toFixed(2);
     document.getElementById('statSellVol').textContent = pack.totalSell.toFixed(2);
 
-    viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxViewCount(), Math.round(viewCount)));
+    // FIXED: Allow smooth zoom & full historical scroll across ALL loaded candles
+    const maxV = Math.max(MIN_VIEW_COUNT, totalLen);
+    viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxV, Math.round(viewCount)));
     const count = Math.min(viewCount, Math.max(MIN_VIEW_COUNT, totalLen));
-    viewOffset = Math.max(-Math.floor(count * 0.65), Math.min(Math.max(0, totalLen - 5), Math.round(viewOffset)));
+    const maxPanLeft = Math.max(0, totalLen - 2);
+    const maxPanRight = Math.max(2, Math.floor(count * 0.50));
+    viewOffset = Math.max(-maxPanRight, Math.min(maxPanLeft, Math.round(viewOffset)));
+
     const rightBarIdx = totalLen - 1 - viewOffset, leftBarIdx = rightBarIdx - count + 1;
     const visStart = Math.max(0, leftBarIdx), visEnd = Math.min(totalLen, rightBarIdx + 1);
     const candles = []; for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
@@ -1520,13 +1525,14 @@
       candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
 
-    let bodyW = Math.max(3, Math.min(18, Math.floor(stepX * 0.68)));
+    // FIXED: Dynamic candle width scales smoothly with zoom so gaps never look too wide
+    let bodyW = Math.max(2, Math.min(48, Math.floor(stepX * 0.72)));
     if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
     candles.forEach((c, i) => {
       const xInt = Math.floor(toXGlobal(visStart + i)), cx = xInt + 0.5, yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
       const col = c.close >= c.open ? '#00e600' : '#ff1a1a';
-      ctx.strokeStyle = col; ctx.lineWidth = 1.2;
+      ctx.strokeStyle = col; ctx.lineWidth = bodyW >= 18 ? 1.5 : 1.2;
       ctx.beginPath(); ctx.moveTo(cx, Math.round(yH)); ctx.lineTo(cx, Math.round(yL)); ctx.stroke();
       ctx.fillStyle = col;
       ctx.fillRect(xInt - halfBody, Math.round(Math.min(yO, yC)), bodyW, Math.max(2, Math.round(Math.abs(yC - yO))));
@@ -1706,12 +1712,25 @@
     }
   });
   window.addEventListener('mouseup', () => { isDragging = false; isScalingPrice = false; dragMoved = false; cv.classList.remove('dragging', 'ns-resize'); });
+
+  // FIXED: Smooth Mouse Wheel Zoom (adjust candle gap) & Shift+Wheel / Horizontal Scroll for history
   cv.addEventListener('wheel', e => {
-    e.preventDefault(); const rect = cv.getBoundingClientRect();
-    if (e.clientX - rect.left >= rect.width - PAD_R) priceZoom = Math.max(0.2, Math.min(8, priceZoom * (e.deltaY > 0 ? 1.12 : 0.89)));
-    else viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxViewCount(), viewCount + (e.deltaY > 0 ? 12 : -12)));
+    e.preventDefault();
+    const rect = cv.getBoundingClientRect();
+    if (e.clientX - rect.left >= rect.width - PAD_R) {
+      priceZoom = Math.max(0.2, Math.min(8, priceZoom * (e.deltaY > 0 ? 1.12 : 0.89)));
+    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      const panDelta = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? -Math.max(2, Math.round(viewCount * 0.08)) : Math.max(2, Math.round(viewCount * 0.08));
+      viewOffset += panDelta;
+    } else {
+      const factor = e.deltaY > 0 ? 1.15 : 0.87;
+      let nextCount = Math.round(viewCount * factor);
+      if (nextCount === viewCount) nextCount += (e.deltaY > 0 ? 1 : -1);
+      viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxViewCount(), nextCount));
+    }
     scheduleDraw();
   }, { passive: false });
+
   cv.addEventListener('dblclick', e => { const rect = cv.getBoundingClientRect(); if (e.clientX - rect.left >= rect.width - PAD_R) resetPriceScale(); else resetToLive(); });
   cv.addEventListener('mousemove', e => {
     const rect = cv.getBoundingClientRect(); mouseX = e.clientX - rect.left; mouseY = e.clientY - rect.top;
