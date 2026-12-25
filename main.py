@@ -92,6 +92,15 @@ LATEST_CLUSTERDELTA = {
     "updated_at": 0,
 }
 
+# ================= MT4 LIVE CANDLES BRIDGE STATE =================
+LATEST_MT4_CANDLES = {
+    "ok": False,
+    "symbol": "XAUUSD",
+    "tf": "5m",
+    "candles": [],
+    "updated_at": 0,
+}
+
 # ================= HELPERS =================
 def _esc(val) -> str:
     return html.escape(str(val if val is not None else ""))
@@ -193,6 +202,30 @@ async def clusterdelta_push(request: Request):
 @app.get("/api/clusterdelta-live")
 async def clusterdelta_live():
     return LATEST_CLUSTERDELTA
+
+# ================= MT4 CANDLES BRIDGE ENDPOINTS =================
+@app.post("/api/mt4-candles-push")
+async def mt4_candles_push(request: Request):
+    global LATEST_MT4_CANDLES
+    try:
+        data = await request.json()
+        raw_candles = data.get("candles", [])
+        if not isinstance(raw_candles, list):
+            return {"ok": False, "error": "candles must be a list"}
+        LATEST_MT4_CANDLES = {
+            "ok": True,
+            "symbol": str(data.get("symbol", "XAUUSD")),
+            "tf": str(data.get("tf", "5m")),
+            "candles": raw_candles,
+            "updated_at": int(time.time()),
+        }
+        return {"ok": True, "received": len(raw_candles)}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+@app.get("/api/mt4-candles")
+async def get_mt4_candles():
+    return LATEST_MT4_CANDLES
 
 # ================= QUANT EXTRA CSV READER (VANNA / CHARM / TS / PROB) =================
 _quant_csv_cache = {"mtime": 0.0, "data": None}
@@ -1769,6 +1802,8 @@ def health():
             "price": auto_state.get("last_price"),
             "gate_status": auto_state.get("gate_status"),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
+            "mt4_candles_ok": bool(LATEST_MT4_CANDLES.get("ok")),
+            "mt4_candles_count": len(LATEST_MT4_CANDLES.get("candles", [])),
             "last_check": auto_state.get("last_check"),
         }
 
@@ -1789,6 +1824,8 @@ def get_auto_gate():
             "tg_configured": bool(BOT_TOKEN and CHANNEL_ID),
             "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
+            "mt4_candles_ok": bool(LATEST_MT4_CANDLES.get("ok")),
+            "mt4_candles_count": len(LATEST_MT4_CANDLES.get("candles", [])),
             "config": {
                 "flow_window_min": FLOW_WINDOW_MINUTES,
                 "flow_ratio_min": FLOW_RATIO_MIN,
