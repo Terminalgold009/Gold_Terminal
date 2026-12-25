@@ -427,7 +427,7 @@
           <span><span class="leg-dot" style="background:#ff2a2a"></span><span style="color:#ff5252">▼ SELL (LP)</span></span>
           <span style="color:#e2e8f0">--- D-VWAP</span>
           <span style="color:#22d3ee">— SMA200</span>
-          <span id="viewInfo" onclick="resetToLive()" title="Wheel: Zoom Candle Gap | Shift+Wheel or Drag: Pan All History | Double-click: Reset" style="color:#22c55e;margin-left:auto">LIVE</span>
+          <span id="viewInfo" onclick="resetToLive()" title="Middle Wheel Up/Down: Zoom Candles Smaller/Larger | Drag or Shift+Wheel: Pan All History | Double-click: Reset" style="color:#22c55e;margin-left:auto">LIVE</span>
         </div>
         <div class="chart-box">
           <canvas id="chartCanvas"></canvas>
@@ -481,13 +481,14 @@
   const BD_OFFSET_MS = 6 * 60 * 60 * 1000;
   const MT4_OFFSET_MS = 2 * 60 * 60 * 1000;
   const TF_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000 };
-  const DEFAULT_VIEW_COUNT = 120;
-  const MIN_VIEW_COUNT = 8;
 
-  // FIXED: Allow zooming out to see ALL available candles with no artificial 180/240 cap
-  function maxViewCount() {
-    return Math.max(MIN_VIEW_COUNT, rawCandles.length || DEFAULT_VIEW_COUNT);
-  }
+  // ===== FP MARKETS (MT4) STYLE TIGHT CANDLE STEP ZOOM =====
+  const DEFAULT_BAR_STEP = 7.5;   // Compact tight spacing like FP Markets MT4
+  const MIN_BAR_STEP = 2.5;       // Zoomed way out (lots of candles packed tight)
+  const MAX_BAR_STEP = 34.0;      // Zoomed way in (big wide candles)
+  let barStep = DEFAULT_BAR_STEP; // Pixels per candle (body + tiny gap)
+  let viewOffset = 0;             // Bars shifted left from latest candle
+  let priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
 
   function formatBDTime(tsMs, withSeconds = false) {
     const d = new Date(tsMs + BD_OFFSET_MS);
@@ -656,7 +657,6 @@
   let lastLadderRender = 0, latestDVWAP = null;
   let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
   let closedVersion = 1, baseCache = null, vpCacheKey = '';
-  let viewCount = DEFAULT_VIEW_COUNT, viewOffset = -2, priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
   let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
 
@@ -934,7 +934,7 @@
   function setTF(tf) {
     currentTF = tf;
     document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf));
-    viewOffset = -2;
+    viewOffset = 0;
     priceZoom = 1.0;
     pricePan = 0.0;
     if (baseMT4Candles.length) {
@@ -944,7 +944,7 @@
     }
   }
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
-  function resetToLive() { viewOffset = -2; viewCount = DEFAULT_VIEW_COUNT; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
+  function resetToLive() { viewOffset = 0; barStep = DEFAULT_BAR_STEP; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
   function toggleOpt(key) { OPTS[key] = !OPTS[key]; syncToggleUI(); scheduleDraw(); }
 
   function renderLadder() {
@@ -1343,23 +1343,32 @@
     document.getElementById('statBuyVol').textContent = pack.totalBuy.toFixed(2);
     document.getElementById('statSellVol').textContent = pack.totalSell.toFixed(2);
 
-    // FIXED: Allow smooth zoom & full historical scroll across ALL loaded candles
-    const maxV = Math.max(MIN_VIEW_COUNT, totalLen);
-    viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxV, Math.round(viewCount)));
-    const count = Math.min(viewCount, Math.max(MIN_VIEW_COUNT, totalLen));
+    const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H, subTop = PAD_T + mainH + GAP_H;
+
+    // ===== FIXED FP MARKETS (MT4) STYLE FIXED PIXEL BAR STEP =====
+    barStep = Math.max(MIN_BAR_STEP, Math.min(MAX_BAR_STEP, barStep));
+    const stepX = barStep;
+    const count = Math.max(10, Math.floor(plotW / stepX));
+    const rightMarginPx = 64; // Clean MT4-like breathing room on the right
     const maxPanLeft = Math.max(0, totalLen - 2);
-    const maxPanRight = Math.max(2, Math.floor(count * 0.50));
+    const maxPanRight = Math.max(2, Math.floor(count * 0.40));
     viewOffset = Math.max(-maxPanRight, Math.min(maxPanLeft, Math.round(viewOffset)));
 
-    const rightBarIdx = totalLen - 1 - viewOffset, leftBarIdx = rightBarIdx - count + 1;
-    const visStart = Math.max(0, leftBarIdx), visEnd = Math.min(totalLen, rightBarIdx + 1);
-    const candles = []; for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
+    const rightBarIdx = totalLen - 1 - viewOffset;
+    const leftBarIdx = rightBarIdx - count + 1;
+    const visStart = Math.max(0, leftBarIdx);
+    const visEnd = Math.min(totalLen, rightBarIdx + 1);
+    const candles = [];
+    for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
+
+    // Anchor candles to the RIGHT side so even with 40 candles they stay packed tightly like MT4!
+    const rightAnchorX = W - PAD_R - rightMarginPx;
+    const toXGlobal = g => rightAnchorX - (rightBarIdx - g) * stepX;
 
     const viewInfoEl = document.getElementById('viewInfo');
-    viewInfoEl.textContent = (viewOffset <= 0 ? `LIVE ${currentTF.toUpperCase()} (${candles.length}/${totalLen}) · AUTO FOLLOW` : `PAN -${viewOffset} (${candles.length}/${totalLen})`);
+    viewInfoEl.textContent = (viewOffset <= 0 ? `LIVE ${currentTF.toUpperCase()} (${candles.length}/${totalLen}) · STEP ${stepX.toFixed(1)}px` : `PAN -${viewOffset} (${candles.length}/${totalLen}) · STEP ${stepX.toFixed(1)}px`);
     viewInfoEl.style.color = viewOffset <= 0 ? '#a3ff12' : '#fbbf24';
 
-    const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H, subTop = PAD_T + mainH + GAP_H;
     let cMin = Infinity, cMax = -Infinity;
     candles.forEach(c => { if (c.low < cMin) cMin = c.low; if (c.high > cMax) cMax = c.high; });
     if (!isFinite(cMin)) { cMin = latest.low - 5; cMax = latest.high + 5; }
@@ -1378,7 +1387,6 @@
     const baseMid = (cMin - padPrice + cMax + padPrice) / 2, baseSpan = Math.max(1.0, (cMax + padPrice) - (cMin - padPrice));
     lastBaseSpan = baseSpan;
     const effSpan = baseSpan * priceZoom, effMid = baseMid + pricePan, minP = effMid - effSpan / 2, maxP = effMid + effSpan / 2;
-    const stepX = plotW / count, toXGlobal = g => PAD_L + (g - leftBarIdx + 0.5) * stepX;
     const toY = pr => PAD_T + ((maxP - pr) / Math.max(maxP - minP, 0.01)) * mainH;
     const curPrice = latest.close, curY = (curPrice >= minP && curPrice <= maxP) ? toY(curPrice) : null;
 
@@ -1525,14 +1533,14 @@
       candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
 
-    // FIXED: Dynamic candle width scales smoothly with zoom so gaps never look too wide
-    let bodyW = Math.max(2, Math.min(48, Math.floor(stepX * 0.72)));
+    // Tight candle body width (76% of stepX, minimal clean MT4 gap)
+    let bodyW = Math.max(1, Math.min(26, Math.round(stepX * 0.76)));
     if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
     candles.forEach((c, i) => {
-      const xInt = Math.floor(toXGlobal(visStart + i)), cx = xInt + 0.5, yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
+      const xInt = Math.round(toXGlobal(visStart + i)), cx = xInt + 0.5, yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
       const col = c.close >= c.open ? '#00e600' : '#ff1a1a';
-      ctx.strokeStyle = col; ctx.lineWidth = bodyW >= 18 ? 1.5 : 1.2;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.1;
       ctx.beginPath(); ctx.moveTo(cx, Math.round(yH)); ctx.lineTo(cx, Math.round(yL)); ctx.stroke();
       ctx.fillStyle = col;
       ctx.fillRect(xInt - halfBody, Math.round(Math.min(yO, yC)), bodyW, Math.max(2, Math.round(Math.abs(yC - yO))));
@@ -1654,7 +1662,7 @@
     if (candles.length > 0) {
       const maxVol = Math.max(...candles.map(c=>c.vol||0), 0.1), maxAbsDelta = Math.max(...candles.map(c=>Math.abs(c.delta)), 0.05), zeroY = subTop + SUB_H * 0.64;
       candles.forEach((c, i) => {
-        const xInt = Math.floor(toXGlobal(visStart+i)), vh = (c.vol/maxVol)*(SUB_H*0.66), dh = (Math.abs(c.delta)/maxAbsDelta)*(SUB_H*0.30);
+        const xInt = Math.round(toXGlobal(visStart+i)), vh = (c.vol/maxVol)*(SUB_H*0.66), dh = (Math.abs(c.delta)/maxAbsDelta)*(SUB_H*0.30);
         ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(xInt - halfBody, subTop + SUB_H - vh, bodyW, vh);
         const dw = Math.max(1, bodyW - 2); ctx.fillStyle = c.delta >= 0 ? '#00e600' : '#ff1a1a';
         ctx.fillRect(xInt - Math.floor(dw/2), c.delta >= 0 ? zeroY - dh : zeroY, dw, dh);
@@ -1665,10 +1673,12 @@
     ctx.beginPath(); ctx.moveTo(PAD_L, subTop+SUB_H); ctx.lineTo(W-PAD_R, subTop+SUB_H); ctx.stroke();
     ctx.fillStyle = '#facc15'; ctx.font = 'bold 10px Consolas, monospace';
     const barMsAxis = TF_MS[currentTF] || 60000;
-    for (let i = 0; i <= 6; i++) {
-      const gIdx = Math.round(leftBarIdx + (count - 1) * (i / 6));
-      let tsMs = gIdx >= 0 && gIdx < totalLen ? getCandleAt(pack, gIdx).time : (gIdx < 0 ? getCandleAt(pack, 0).time + gIdx * barMsAxis : latest.time + (gIdx - (totalLen - 1)) * barMsAxis);
-      ctx.fillText(formatBDTime(tsMs, false), Math.max(4, Math.min(W - PAD_R - 36, toXGlobal(gIdx) - 14)), H - 8);
+    const axisStep = Math.max(1, Math.round(candles.length / 6));
+    for (let i = 0; i < candles.length; i += axisStep) {
+      const gIdx = visStart + i;
+      const x = toXGlobal(gIdx);
+      if (x < PAD_L + 10 || x > W - PAD_R - 40) continue;
+      ctx.fillText(formatBDTime(candles[i].time, false), x - 14, H - 8);
     }
 
     if (mouseX !== null && mouseY !== null && mouseX >= PAD_L && mouseX <= W - PAD_R && mouseY >= PAD_T && mouseY <= subTop + SUB_H) {
@@ -1683,7 +1693,7 @@
         const hoverPrice = maxP - ((mouseY - PAD_T) / mainH) * (maxP - minP);
         drawPill(ctx, hoverPrice.toFixed(2), W - PAD_R + 2, hy, '#1e293b', '#facc15', '#facc15', 'left', 6, 16);
       }
-      const gIdxHover = Math.round(leftBarIdx + ((mouseX - PAD_L) / stepX) - 0.5);
+      const gIdxHover = Math.round(rightBarIdx - (rightAnchorX - mouseX) / stepX);
       const hoverTs = (gIdxHover >= 0 && gIdxHover < totalLen) ? getCandleAt(pack, gIdxHover).time : (gIdxHover < 0 ? getCandleAt(pack, 0).time + gIdxHover * barMsAxis : latest.time + (gIdxHover - (totalLen - 1)) * barMsAxis);
       ctx.setLineDash([]);
       drawPill(ctx, formatBDTime(hoverTs, false), Math.max(28, Math.min(W - PAD_R - 28, vx)), H - 11, '#1e293b', '#facc15', '#facc15', 'center', 5, 14);
@@ -1703,9 +1713,8 @@
     if (isDragging) {
       if (!dragMoved && Math.hypot(dx, dy) < 2) return;
       dragMoved = true;
-      const plotW = Math.max(100, rect.width - PAD_L - PAD_R);
       const mainH = Math.max(100, rect.height - PAD_T - PAD_B - SUB_H - GAP_H);
-      viewOffset = dragStartOffset + Math.round(dx / (plotW / Math.max(MIN_VIEW_COUNT, viewCount)));
+      viewOffset = dragStartOffset + Math.round(dx / Math.max(MIN_BAR_STEP, barStep));
       const effSpan = lastBaseSpan * priceZoom;
       pricePan = dragStartPricePan + (dy / mainH) * effSpan;
       scheduleDraw();
@@ -1713,20 +1722,20 @@
   });
   window.addEventListener('mouseup', () => { isDragging = false; isScalingPrice = false; dragMoved = false; cv.classList.remove('dragging', 'ns-resize'); });
 
-  // FIXED: Smooth Mouse Wheel Zoom (adjust candle gap) & Shift+Wheel / Horizontal Scroll for history
+  // ===== FIXED: MIDDLE MOUSE WHEEL UP = BIGGER CANDLES, DOWN = SMALLER/TIGHTER CANDLES =====
   cv.addEventListener('wheel', e => {
     e.preventDefault();
     const rect = cv.getBoundingClientRect();
     if (e.clientX - rect.left >= rect.width - PAD_R) {
       priceZoom = Math.max(0.2, Math.min(8, priceZoom * (e.deltaY > 0 ? 1.12 : 0.89)));
     } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      const panDelta = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? -Math.max(2, Math.round(viewCount * 0.08)) : Math.max(2, Math.round(viewCount * 0.08));
-      viewOffset += panDelta;
+      const panStep = Math.max(2, Math.round(24 / Math.max(MIN_BAR_STEP, barStep)));
+      viewOffset += ((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? -panStep : panStep);
     } else {
-      const factor = e.deltaY > 0 ? 1.15 : 0.87;
-      let nextCount = Math.round(viewCount * factor);
-      if (nextCount === viewCount) nextCount += (e.deltaY > 0 ? 1 : -1);
-      viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxViewCount(), nextCount));
+      // Scroll UP (deltaY < 0) => zoom IN (bigger candles)
+      // Scroll DOWN (deltaY > 0) => zoom OUT (smaller, tighter candles)
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      barStep = Math.max(MIN_BAR_STEP, Math.min(MAX_BAR_STEP, barStep * factor));
     }
     scheduleDraw();
   }, { passive: false });
