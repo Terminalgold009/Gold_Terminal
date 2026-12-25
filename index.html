@@ -226,21 +226,21 @@
       <div>
         <div class="title">GOLD TERMINAL // INSTITUTIONAL QUANT</div>
         <div class="sub mono">
-          <span><span class="dot ws" id="candleDot"></span> <span id="candleText">Connecting WS...</span></span>
+          <span><span class="dot ws" id="candleDot"></span> <span id="candleText">Connecting MT4...</span></span>
           <span>•</span>
           <span><span class="dot" id="syncDot"></span> <span id="syncText">Connecting OTL...</span></span>
           <span>•</span>
           <span><span class="dot" id="cdDot"></span> <span id="cdText">MT4 CD...</span></span>
           <span>•</span>
-          <span id="offsetInfo" style="color:#fbbf24">Syncing...</span>
+          <span id="offsetInfo" style="color:#fbbf24">MT4 Direct</span>
           <span>•</span>
           <span id="clock">BD --:--:-- | MT4 --:--:--</span>
         </div>
       </div>
     </div>
     <div class="hdr-actions">
-      <span class="offset-wrap mono" title="Manual FP Markets MT5 price adjustment">
-        MT5 Adj <input type="number" id="manualOffsetInput" step="0.5" value="0" oninput="onManualOffsetChange()" />
+      <span class="offset-wrap mono" title="Manual price adjustment (0 for raw MT4)">
+        MT4 Adj <input type="number" id="manualOffsetInput" step="0.5" value="0" oninput="onManualOffsetChange()" />
       </span>
       <span class="offset-wrap mono" title="Fine-tune Futures-to-Spot (GC - XAUUSD) basis offset">
         Basis Adj <input type="number" id="manualBasisInput" step="0.5" value="0" oninput="onManualBasisChange()" />
@@ -258,7 +258,7 @@
       <button class="btn active-green" id="otlToggleBtn" onclick="toggleOpt('otl')">Splash: ON</button>
       <button class="btn" onclick="exportCSV()" title="Download loaded OTL flow trades as CSV">CSV ↓</button>
       <button class="btn" onclick="resetToLive()" title="Jump to latest live candle & auto scale">⌖ Live</button>
-      <button class="btn" onclick="loadOTL(); loadClusterDelta(); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(); loadCME(); loadDepth(); updateSpotOffset(); loadQuantExtra();">↻</button>
+      <button class="btn" onclick="loadOTL(); loadClusterDelta(); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(); loadCME(); updateSpotOffset(); loadQuantExtra();">↻</button>
       <button class="btn btn-green" onclick="toggleBot()">@GoldFXZbot</button>
     </div>
   </header>
@@ -271,7 +271,7 @@
 
     <div class="kpis">
       <div class="kpi">
-        <div class="kpi-label">Spot Gold (Live)</div>
+        <div class="kpi-label">Spot Gold (MT4 Live)</div>
         <div class="kpi-val gold mono" id="kpiSpot">$---.--</div>
         <div class="kpi-sub mono" id="kpiRange">Range: loading...</div>
       </div>
@@ -451,9 +451,9 @@
             <div class="of-mini"><div class="of-mini-lbl">Buy Vol</div><div class="of-mini-val green" id="statBuyVol">0.00</div></div>
             <div class="of-mini"><div class="of-mini-lbl">Sell Vol</div><div class="of-mini-val red" id="statSellVol">0.00</div></div>
           </div>
-          <div class="of-title" style="color:#fbbf24">LIVE TRADE TAPE ($500+ · BDT)</div>
+          <div class="of-title" style="color:#fbbf24">LIVE FEED STATUS (MT4 DIRECT)</div>
           <div class="tape" id="whaleTape">
-            <div style="color:#64748b;font-size:10px;padding:4px">Listening for live ticks...</div>
+            <div style="color:#4ade80;font-size:10px;padding:4px">Streaming directly from FP Markets MT4 (/api/mt4-candles)...</div>
           </div>
         </div>
       </div>
@@ -589,13 +589,13 @@
 
   let currentTF = '5m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
   let callWallPrice = 3650.0, putWallPrice = 3600.0;
-  let liveSpot = null, lastGoldXauRaw = null, latestRawPrice = null, cmePrice = null, rawCandles = [];
-  let priceOffset = 0, offsetInitialized = false, pendingOffsetJump = null;
+  let liveSpot = null, latestRawPrice = null, cmePrice = null, rawCandles = [];
+  let priceOffset = 0;
   let manualOffset = parseFloat(localStorage.getItem('gold_mt5_offset') || '0') || 0;
   let manualBasisAdj = parseFloat(localStorage.getItem('gold_basis_adj') || '0') || 0;
   let autoBasisFromOTL = null;
   let rawTrades = [], depthBids = [], depthAsks = [], plottedBubbles = [], plottedCandles = [];
-  let klineWS = null, tradeWS = null, klineSeq = 0, isLoadingKlines = false, lastAggTradeTs = 0;
+  let isLoadingKlines = false;
 
   let liveFlowPulse = true;
   const candleFlowPulse = new Map();
@@ -652,14 +652,14 @@
   }
 
   let drawPending = false, kpiTimer = null, pendingKpiPrice = null;
-  let tapeRows = [], lastTapeRender = 0, lastLadderRender = 0, latestDVWAP = null;
-  let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, depthInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
+  let lastLadderRender = 0, latestDVWAP = null;
+  let offsetInFlight = false, otlInFlight = false, cmeInFlight = false, snapInFlight = false, profInFlight = false, contractsInFlight = false;
   let closedVersion = 1, baseCache = null, vpCacheKey = '';
   let viewCount = DEFAULT_VIEW_COUNT, viewOffset = -10, priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
   let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
 
-  const OPTS = { hud: true, otlZone: true, profile: true, clusterdelta: true, vwap: true, ema: false, sma200: true, levels: true, liq: true, otl: true };
+  const OPTS = { hud: true, otlZone: true, profile: true, clusterdelta: true, vwap: true, ema: false, sma200: true, levels: true, liq: false, otl: true };
   let KEY_LEVELS = [];
 
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
@@ -840,13 +840,13 @@
     localStorage.setItem('gold_mt5_offset', String(manualOffset));
     if (latestRawPrice !== null) { liveSpot = latestRawPrice + effOffset(); updateKPIPriceDisplay(liveSpot, true); }
     else if (rawCandles.length) { latestRawPrice = rawCandles[rawCandles.length - 1].close; liveSpot = latestRawPrice + effOffset(); updateKPIPriceDisplay(liveSpot, true); }
-    markCandlesDirty(); updateOffsetBadge(); updateAutoBasisFromOTL(); rebuildKeyLevels(); updateQuantAnalytics(); renderTape(); scheduleDraw();
+    markCandlesDirty(); updateOffsetBadge(); updateAutoBasisFromOTL(); rebuildKeyLevels(); updateQuantAnalytics(); scheduleDraw();
   }
 
   function updateOffsetBadge() {
     const e = effOffset();
     const mStr = manualOffset !== 0 ? ` (Adj ${manualOffset >= 0 ? '+' : ''}${manualOffset.toFixed(1)})` : '';
-    document.getElementById('offsetInfo').textContent = `Sync ${e >= 0 ? '+' : ''}${e.toFixed(2)}${mStr}`;
+    document.getElementById('offsetInfo').textContent = `MT4 Direct${mStr}`;
   }
 
   function syncToggleUI() {
@@ -1100,133 +1100,66 @@
     updateTradePlanStrip();
   }
 
-  function connectWS(tf) {
-    if (klineWS) { klineWS.onclose = null; klineWS.onerror = null; klineWS.close(); klineWS = null; }
-    const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
-    const ws = new WebSocket(`wss://stream.binance.com:9443/ws/paxgusdt@kline_${tf}`); klineWS = ws;
-    ws.onopen = () => { if (klineWS === ws && currentTF === tf) { dot.className = 'dot ws'; txt.textContent = `WS ${tf.toUpperCase()}`; } };
-    ws.onmessage = (evt) => {
-      if (klineWS !== ws || currentTF !== tf || isLoadingKlines || !rawCandles.length) return;
-      try {
-        const msg = JSON.parse(evt.data); if (!msg.k || msg.k.i !== tf) return;
-        const k = msg.k, kVol = parseFloat(k.v) || 0, kBuy = Math.min(kVol, Math.max(0, parseFloat(k.V) || 0));
-        const tick = { time: Number(k.t), open: parseFloat(k.o), high: parseFloat(k.h), low: parseFloat(k.l), close: parseFloat(k.c), vol: kVol, buyVol: kBuy };
-        if (isNaN(tick.close) || tick.close <= 0) return;
-        const tfMs = TF_MS[tf] || 60000, last = rawCandles[rawCandles.length - 1];
-        if (tick.time === last.time) {
-          if (tf === '1m' && Math.abs(tick.open - last.open) <= 1.50) tick.open = last.open;
-          if (Date.now() - lastAggTradeTs < 450) tick.close = last.close;
-          tick.high = Math.max(tick.high, last.high, tick.open, tick.close); tick.low = Math.min(tick.low, last.low, tick.open, tick.close);
-          rawCandles[rawCandles.length - 1] = tick;
-        } else if (tick.time > last.time) {
-          if (tick.time - last.time > tfMs * 6) { loadKlines(); return; }
-          if (tf === '1m' && Math.abs(tick.open - last.close) <= 1.50) { tick.open = last.close; if (tick.open > tick.high) tick.high = tick.open; if (tick.open < tick.low) tick.low = tick.open; }
-          rawCandles.push(tick); if (rawCandles.length > 600) rawCandles.shift();
-          markCandlesDirty();
-        }
-        latestRawPrice = rawCandles[rawCandles.length - 1].close; liveSpot = latestRawPrice + effOffset();
-        scheduleKpiUpdate(liveSpot); scheduleDraw();
-      } catch (e) {}
-    };
-    ws.onerror = () => { if (klineWS === ws && currentTF === tf) { dot.className = 'dot err'; txt.textContent = 'WS Retry...'; } };
-    ws.onclose = () => { if (klineWS === ws && currentTF === tf) setTimeout(() => { if (currentTF === tf) connectWS(tf); }, 1500); };
-  }
-
-  function connectTradeWS() {
-    if (tradeWS) { tradeWS.onclose = null; tradeWS.close(); tradeWS = null; }
-    const ws = new WebSocket('wss://stream.binance.com:9443/ws/paxgusdt@aggTrade'); tradeWS = ws;
-    ws.onmessage = (evt) => {
-      try {
-        const t = JSON.parse(evt.data), price = parseFloat(t.p), qty = parseFloat(t.q), usd = price * qty, isSell = Boolean(t.m);
-        if (isNaN(price) || price <= 0) return;
-        if (!isLoadingKlines && rawCandles.length && Math.abs(price - rawCandles[rawCandles.length - 1].close) > 25) return;
-        lastAggTradeTs = Date.now(); latestRawPrice = price; liveSpot = price + effOffset();
-        const tfMs = TF_MS[currentTF] || 60000, barTime = Math.floor(t.T / tfMs) * tfMs;
-        if (!isLoadingKlines && rawCandles.length) {
-          const last = rawCandles[rawCandles.length - 1], safeQty = (!isNaN(qty) && qty > 0) ? qty : 0;
-          if (barTime === last.time) {
-            last.close = price; if (price > last.high) last.high = price; if (price < last.low) last.low = price;
-            last.vol = (last.vol || 0) + safeQty; if (!isSell) last.buyVol = (last.buyVol || 0) + safeQty; else last.buyVol = Math.min(last.vol, last.buyVol || 0);
-          } else if (barTime > last.time && (barTime - last.time) <= tfMs * 3) {
-            rawCandles.push({ time: barTime, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price, vol: safeQty, buyVol: isSell ? 0 : safeQty });
-            if (rawCandles.length > 600) rawCandles.shift();
-            markCandlesDirty();
-          }
-          const prevPulse = candleFlowPulse.get(barTime) || { side: null, burst: 0, until: 0 }, sideNow = isSell ? 'SELL' : 'BUY';
-          candleFlowPulse.set(barTime, { side: sideNow, burst: (prevPulse.side === sideNow ? prevPulse.burst : 0) + (usd >= 500 ? usd : qty * 100), until: Date.now() + 2400 });
-          if (candleFlowPulse.size > 400) candleFlowPulse.delete(candleFlowPulse.keys().next().value);
-          scheduleKpiUpdate(liveSpot); scheduleDraw();
-        }
-        if (usd >= 500) { tapeRows.unshift({ time: t.T, rawPrice: price, usd, isSell }); if (tapeRows.length > 16) tapeRows.pop(); if (Date.now() - lastTapeRender > 220) { lastTapeRender = Date.now(); renderTape(); } }
-      } catch (e) {}
-    };
-    ws.onclose = () => setTimeout(connectTradeWS, 2000);
-  }
-
-  function renderTape() {
-    const el = document.getElementById('whaleTape'); if (!tapeRows.length) return;
-    el.innerHTML = tapeRows.map(w => `<div class="tape-row ${w.isSell?'sell':'buy'}"><span>${formatBDTime(w.time,true)} ${w.isSell?'SELL':'BUY '}</span><span>$${(w.rawPrice+effOffset()).toFixed(2)}</span><b>${fmtP(w.usd)}</b></div>`).join('');
-  }
-
-  async function loadDepth() {
-    if (depthInFlight) return; depthInFlight = true;
-    try {
-      const r = await fetchWithTimeout('https://api.binance.com/api/v3/depth?symbol=PAXGUSDT&limit=100', {}, 4000), d = await r.json();
-      if (!Array.isArray(d.bids) || !Array.isArray(d.asks)) return;
-      const binDepth = (levels, binSize = 1.0) => {
-        const map = {};
-        levels.forEach(item => { const p = parseFloat(item[0]), q = parseFloat(item[1]), bPrice = Math.floor(p / binSize) * binSize; if (!map[bPrice]) map[bPrice] = { price: bPrice, qty: 0, usd: 0 }; map[bPrice].qty += q; map[bPrice].usd += p * q; });
-        return Object.values(map);
-      };
-      depthBids = binDepth(d.bids, 1.0).sort((a,b)=>b.price-a.price); depthAsks = binDepth(d.asks, 1.0).sort((a,b)=>a.price-b.price);
-      const topBid = [...depthBids].sort((a,b)=>b.usd-a.usd)[0], topAsk = [...depthAsks].sort((a,b)=>b.usd-a.usd)[0];
-      if (topBid) document.getElementById('statBidWall').textContent = `$${(topBid.price+effOffset()).toFixed(1)} (${fmtP(topBid.usd)})`;
-      if (topAsk) document.getElementById('statAskWall').textContent = `$${(topAsk.price+effOffset()).toFixed(1)} (${fmtP(topAsk.usd)})`;
-      scheduleDraw();
-    } catch (e) {} finally { depthInFlight = false; }
-  }
-
+  // ===== MT4 DIRECT CANDLES LOADER (REPLACES BINANCE PAXGUSDT) =====
   async function loadKlines() {
-    const tf = currentTF, seq = ++klineSeq; isLoadingKlines = true;
+    if (isLoadingKlines) return;
+    isLoadingKlines = true;
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
-    if (klineWS) { klineWS.onclose = null; klineWS.onerror = null; klineWS.close(); klineWS = null; }
-    txt.textContent = `Loading ${tf.toUpperCase()}...`; viewCount = DEFAULT_VIEW_COUNT; viewOffset = -10; priceZoom = 1.0; pricePan = 0.0;
     try {
-      const r = await fetchWithTimeout(`https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${tf}&limit=500`, {}, 7000), data = await r.json();
-      if (seq !== klineSeq || currentTF !== tf) return;
+      const r = await fetchWithTimeout('/api/mt4-candles', { cache: 'no-store' }, 5000);
+      const d = await r.json();
+      if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
+        dot.className = 'dot err';
+        txt.textContent = 'Waiting MT4 Candles...';
+        return;
+      }
       const seen = new Set();
-      rawCandles = data.map(k => ({ time: Number(k[0]), open: parseFloat(k[1]), high: parseFloat(k[2]), low: parseFloat(k[3]), close: parseFloat(k[4]), vol: parseFloat(k[5])||0, buyVol: Math.min(parseFloat(k[5])||0, Math.max(0, parseFloat(k[9])||0)) }))
-        .filter(c => c.time > 0 && isFinite(c.close) && !seen.has(c.time) && (seen.add(c.time), true)).sort((a,b)=>a.time-b.time);
+      rawCandles = d.candles.map(c => ({
+        time: Number(c.time),
+        open: parseFloat(c.open),
+        high: parseFloat(c.high),
+        low: parseFloat(c.low),
+        close: parseFloat(c.close),
+        vol: parseFloat(c.vol) || 0,
+        buyVol: parseFloat(c.buyVol) || 0
+      }))
+      .filter(c => c.time > 0 && isFinite(c.close) && !seen.has(c.time) && (seen.add(c.time), true))
+      .sort((a, b) => a.time - b.time);
+
+      if (!rawCandles.length) return;
+      const tfLabel = String(d.tf || currentTF).toUpperCase();
+      dot.className = 'dot ws';
+      txt.textContent = `MT4 ${d.symbol || 'XAUUSD'} ${tfLabel} (${rawCandles.length})`;
+
       latestRawPrice = rawCandles[rawCandles.length - 1].close;
-      if (lastGoldXauRaw !== null) { const tOff = lastGoldXauRaw - latestRawPrice; if (!offsetInitialized || Math.abs(tOff - priceOffset) > 15) { priceOffset = tOff; offsetInitialized = true; } }
-      liveSpot = latestRawPrice + effOffset(); markCandlesDirty(); updateOffsetBadge(); updateAutoBasisFromOTL();
-      const hi = Math.max(...rawCandles.map(c=>c.high+effOffset())), lo = Math.min(...rawCandles.map(c=>c.low+effOffset()));
-      document.getElementById('kpiRange').textContent = `${tf.toUpperCase()} Range: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
-      updateKPIPriceDisplay(liveSpot, true); updateQuantAnalytics(); scheduleDraw(); connectWS(tf);
-    } catch (e) { if (seq === klineSeq) { dot.className = 'dot err'; txt.textContent = 'Feed Error'; } }
-    finally { if (seq === klineSeq) isLoadingKlines = false; }
+      liveSpot = latestRawPrice + effOffset();
+      markCandlesDirty();
+      updateOffsetBadge();
+      updateAutoBasisFromOTL();
+      const hi = Math.max(...rawCandles.map(c => c.high + effOffset())), lo = Math.min(...rawCandles.map(c => c.low + effOffset()));
+      document.getElementById('kpiRange').textContent = `MT4 ${tfLabel} Range: $${lo.toFixed(2)} – $${hi.toFixed(2)}`;
+      updateKPIPriceDisplay(liveSpot, false);
+      updateQuantAnalytics();
+      scheduleDraw();
+    } catch (e) {
+      dot.className = 'dot err';
+      txt.textContent = 'MT4 Feed Error';
+    } finally {
+      isLoadingKlines = false;
+    }
   }
 
   async function updateSpotOffset() {
     if (offsetInFlight) return; offsetInFlight = true;
     try {
-      let fetchedPrice = null;
-      try { const r = await fetchWithTimeout('https://api.gold-api.com/price/XAU', { cache: 'no-store' }, 2200); const d = await r.json(); if (d && d.price) fetchedPrice = Number(d.price); } catch (e) {}
-      if (fetchedPrice === null || isNaN(fetchedPrice)) { try { const r = await fetchWithTimeout('/api/gold-price', { cache: 'no-store' }, 2500); const d = await r.json(); if (d && d.price) fetchedPrice = Number(d.price); } catch (e) {} }
-      if (fetchedPrice === null || isNaN(fetchedPrice) || fetchedPrice < 1000 || fetchedPrice > 10000) return;
-      if (lastGoldXauRaw !== null && Math.abs(fetchedPrice - lastGoldXauRaw) > 15) {
-        if (pendingOffsetJump !== null && Math.abs(fetchedPrice - pendingOffsetJump) <= 3) pendingOffsetJump = null;
-        else { pendingOffsetJump = fetchedPrice; return; }
-      } else pendingOffsetJump = null;
-      lastGoldXauRaw = fetchedPrice;
-      const refRaw = latestRawPrice !== null ? latestRawPrice : (rawCandles.length ? rawCandles[rawCandles.length - 1].close : null);
-      if (refRaw !== null) {
-        const targetOff = fetchedPrice - refRaw;
-        if (!offsetInitialized) { priceOffset = targetOff; offsetInitialized = true; markCandlesDirty(); }
-        else { const diff = targetOff - priceOffset, nextOff = priceOffset + diff * (Math.abs(diff) > 6 ? 0.5 : 0.22); if (Math.abs(nextOff - priceOffset) >= 0.20) { priceOffset = nextOff; markCandlesDirty(); } }
-        liveSpot = refRaw + effOffset();
-      } else liveSpot = fetchedPrice + manualOffset;
-      updateOffsetBadge(); updateAutoBasisFromOTL(); rebuildKeyLevels(); updateKPIPriceDisplay(liveSpot, false); updateQuantAnalytics(); scheduleDraw();
+      if (rawCandles.length) {
+        latestRawPrice = rawCandles[rawCandles.length - 1].close;
+        liveSpot = latestRawPrice + effOffset();
+        updateOffsetBadge();
+        updateAutoBasisFromOTL();
+        rebuildKeyLevels();
+        updateKPIPriceDisplay(liveSpot, false);
+      }
     } finally { offsetInFlight = false; }
   }
 
@@ -1350,7 +1283,7 @@
     const W = rect.width, H = rect.height;
     ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, H);
     plottedBubbles = []; plottedCandles = [];
-    if (!rawCandles.length) { ctx.fillStyle = '#facc15'; ctx.font = '12px Consolas, monospace'; ctx.fillText('LOADING REAL-TIME CANDLESTICKS...', 24, H / 2); return; }
+    if (!rawCandles.length) { ctx.fillStyle = '#facc15'; ctx.font = '12px Consolas, monospace'; ctx.fillText('WAITING FOR MT4 CANDLES (/api/mt4-candles)...', 24, H / 2); return; }
 
     const eo = effOffset(), pack = buildAllCandlesFast(eo), latest = pack.latest, totalLen = pack.totalCount;
     latestDVWAP = latest.dvwap;
@@ -1375,7 +1308,6 @@
     candles.forEach(c => { if (c.low < cMin) cMin = c.low; if (c.high > cMax) cMax = c.high; });
     if (!isFinite(cMin)) { cMin = latest.low - 5; cMax = latest.high + 5; }
 
-    // Auto-include nearby Key Levels (CW, PW, Flip, POC, etc.) inside price scale
     if (OPTS.levels && KEY_LEVELS.length) {
       const refSpot = latest.close;
       KEY_LEVELS.forEach(lvl => {
@@ -1394,7 +1326,6 @@
     const toY = pr => PAD_T + ((maxP - pr) / Math.max(maxP - minP, 0.01)) * mainH;
     const curPrice = latest.close, curY = (curPrice >= minP && curPrice <= maxP) ? toY(curPrice) : null;
 
-    // CLEAN ROUND PRICE GRID
     ctx.save();
     ctx.strokeStyle = 'rgba(255,255,255,0.07)';
     ctx.setLineDash([2, 4]);
@@ -1428,7 +1359,6 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // MT4 ClusterDelta Live Volume Profile Overlay (Right Side)
     if (OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
       ctx.save();
       clusterDeltaObjects.forEach(obj => {
@@ -1513,12 +1443,6 @@
       ctx.fillRect(PAD_L, toY(lockedPlan.sell.entryHigh), plotW, Math.max(6, toY(lockedPlan.sell.entryLow) - toY(lockedPlan.sell.entryHigh)));
     }
 
-    if (OPTS.liq && (depthBids.length || depthAsks.length)) {
-      const maxUsd = Math.max(...depthBids.map(b=>b.usd), ...depthAsks.map(a=>a.usd), 1);
-      depthBids.forEach(b => { const pr = b.price+eo; if (pr<minP||pr>maxP) return; const bw = Math.max(6,(b.usd/maxUsd)*(plotW*0.14)); ctx.fillStyle='rgba(249,115,22,0.28)'; ctx.fillRect(W-PAD_R-bw, toY(pr)-2, bw, 4); });
-      depthAsks.forEach(a => { const pr = a.price+eo; if (pr<minP||pr>maxP) return; const aw = Math.max(6,(a.usd/maxUsd)*(plotW*0.14)); ctx.fillStyle='rgba(250,204,21,0.28)'; ctx.fillRect(W-PAD_R-aw, toY(pr)-2, aw, 4); });
-    }
-
     if (OPTS.levels) {
       KEY_LEVELS.forEach(lvl => {
         if (lvl.isSpot || lvl.price < minP || lvl.price > maxP) return;
@@ -1545,7 +1469,6 @@
       candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
 
-    // CRISP, CLEAR CANDLESTICKS
     let bodyW = Math.max(3, Math.min(13, Math.floor(stepX * 0.68)));
     if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
@@ -1559,27 +1482,6 @@
       plottedCandles.push({ cx, halfW: Math.max(3, stepX * 0.5), candle: c });
     });
 
-    if (liveFlowPulse) {
-      const nowMs = Date.now();
-      candles.forEach((c, i) => {
-        const p = candleFlowPulse.get(c.time), isLiveBar = (i === candles.length - 1);
-        const showSide = (p && nowMs < p.until) ? p.side : (isLiveBar && Math.abs(c.delta) > 0.05 ? (c.delta >= 0 ? 'BUY' : 'SELL') : null);
-        if (!showSide) return;
-        const xInt = Math.floor(toXGlobal(visStart + i)), cx = xInt + 0.5, yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
-        const activeFlash = p && nowMs < p.until;
-        ctx.save(); ctx.globalAlpha = activeFlash ? Math.min(1, 0.5 + (p.until - nowMs) / 2400) : 0.78;
-        if (showSide === 'BUY') {
-          ctx.strokeStyle = '#00ff66'; ctx.lineWidth = 1.6; ctx.strokeRect(xInt - halfBody - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(2, Math.abs(yC - yO)) + 2);
-          ctx.fillStyle = '#00ff66'; ctx.beginPath(); ctx.moveTo(cx, yL + 3); ctx.lineTo(cx - 3.5, yL + 9); ctx.lineTo(cx + 3.5, yL + 9); ctx.closePath(); ctx.fill();
-        } else {
-          ctx.strokeStyle = '#ff2a2a'; ctx.lineWidth = 1.6; ctx.strokeRect(xInt - halfBody - 1, Math.min(yO, yC) - 1, bodyW + 2, Math.max(2, Math.abs(yC - yO)) + 2);
-          ctx.fillStyle = '#ff2a2a'; ctx.beginPath(); ctx.moveTo(cx, yH - 3); ctx.lineTo(cx - 3.5, yH - 9); ctx.lineTo(cx + 3.5, yH - 9); ctx.closePath(); ctx.fill();
-        }
-        ctx.restore();
-      });
-    }
-
-    // COMPACT LEFT VOLUME/DELTA PROFILE (max 54px wide so candles stay crystal clear)
     if (OPTS.otlZone) {
       const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
@@ -1732,7 +1634,6 @@
     }
   }
 
-  // Smooth Free Pan in X and Y directions with mouse drag
   const cv = document.getElementById('chartCanvas'), tt = document.getElementById('tt');
   cv.addEventListener('mousedown', e => {
     const rect = cv.getBoundingClientRect(); dragStartX = e.clientX; dragStartY = e.clientY; dragMoved = false; tt.style.display = 'none';
@@ -1805,10 +1706,17 @@
 
   document.getElementById('manualOffsetInput').value = manualOffset;
   document.getElementById('manualBasisInput').value = manualBasisAdj;
-  syncToggleUI(); renderLadder(); renderActiveTradeBadge(); tickClock(); loadKlines(); connectTradeWS(); updateSpotOffset(); loadOTL(); loadClusterDelta(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
-  setInterval(tickClock, 1000); setInterval(updateSpotOffset, 4000); setInterval(loadOTL, 5000); setInterval(loadClusterDelta, 3000); setInterval(loadSnapshots, 15000); setInterval(loadQuantExtra, 10000);
-  setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000); setInterval(() => loadContractProfile(activeContract), 30000);
-  setInterval(loadCME, 60000); setInterval(loadDepth, 3000); setInterval(() => { if (liveFlowPulse && candleFlowPulse.size) scheduleDraw(); }, 300);
+  syncToggleUI(); renderLadder(); renderActiveTradeBadge(); tickClock();
+  loadKlines(); loadOTL(); loadClusterDelta(); loadCME(); loadContracts(); loadSnapshots(); loadQuantExtra();
+  setInterval(tickClock, 1000);
+  setInterval(loadKlines, 2000);
+  setInterval(loadOTL, 5000);
+  setInterval(loadClusterDelta, 3000);
+  setInterval(loadSnapshots, 15000);
+  setInterval(loadQuantExtra, 10000);
+  setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000);
+  setInterval(() => loadContractProfile(activeContract), 30000);
+  setInterval(loadCME, 60000);
   window.addEventListener('resize', scheduleDraw);
 </script>
 </body>
