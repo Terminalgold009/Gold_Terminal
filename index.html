@@ -232,6 +232,8 @@
           <span>•</span>
           <span><span class="dot" id="fxtpDot"></span> <span id="fxtpText">FXTP...</span></span>
           <span>•</span>
+          <span><span class="dot" id="cdDot"></span> <span id="cdText">MT4 CD...</span></span>
+          <span>•</span>
           <span id="offsetInfo" style="color:#fbbf24">Syncing...</span>
           <span>•</span>
           <span id="clock">BD --:--:-- | MT4 --:--:--</span>
@@ -249,6 +251,7 @@
       <button class="btn active-green" id="pulseToggleBtn" onclick="togglePulse()">Pulse: ON</button>
       <button class="btn active-green" id="otlZoneToggleBtn" onclick="toggleOpt('otlZone')">Zones: ON</button>
       <button class="btn active-cyan" id="profileToggleBtn" onclick="toggleOpt('profile')">VP: ON</button>
+      <button class="btn active-cyan" id="cdToggleBtn" onclick="toggleOpt('clusterdelta')">MT4 CD: ON</button>
       <button class="btn active-cyan" id="vwapToggleBtn" onclick="toggleOpt('vwap')">VWAP: ON</button>
       <button class="btn active-purple" id="emaToggleBtn" onclick="toggleOpt('ema')">EMA 9/21: OFF</button>
       <button class="btn active-cyan" id="sma200ToggleBtn" onclick="toggleOpt('sma200')">SMA 200: ON</button>
@@ -257,7 +260,7 @@
       <button class="btn active-green" id="otlToggleBtn" onclick="toggleOpt('otl')">Splash: ON</button>
       <button class="btn" onclick="exportCSV()" title="Download loaded OTL flow trades as CSV">CSV ↓</button>
       <button class="btn" onclick="resetToLive()" title="Jump to latest live candle & auto scale">⌖ Live</button>
-      <button class="btn" onclick="loadOTL(); loadFXTPBars(currentTF); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(); loadCME(); loadDepth(); updateSpotOffset(); loadQuantExtra();">↻</button>
+      <button class="btn" onclick="loadOTL(); loadClusterDelta(); loadFXTPBars(currentTF); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(); loadCME(); loadDepth(); updateSpotOffset(); loadQuantExtra();">↻</button>
       <button class="btn btn-green" onclick="toggleBot()">@GoldFXZbot</button>
     </div>
   </header>
@@ -566,6 +569,23 @@
     } catch (e) {} finally { quantExtraInFlight = false; }
   }
 
+  let clusterDeltaObjects = [], cdInFlight = false;
+  async function loadClusterDelta() {
+    if (cdInFlight) return; cdInFlight = true;
+    const dot = document.getElementById('cdDot'), txt = document.getElementById('cdText');
+    try {
+      const r = await fetchWithTimeout('/api/clusterdelta-live', {}, 4000);
+      const d = await r.json();
+      if (!d || !d.ok) { if (dot) dot.classList.add('err'); if (txt) txt.textContent = 'MT4 CD Off'; return; }
+      clusterDeltaObjects = Array.isArray(d.objects) ? d.objects : [];
+      if (dot) dot.classList.remove('err');
+      if (txt) txt.textContent = `MT4 CD (${clusterDeltaObjects.length})`;
+      scheduleDraw();
+    } catch (e) {
+      if (dot) dot.classList.add('err'); if (txt) txt.textContent = 'MT4 CD Err';
+    } finally { cdInFlight = false; }
+  }
+
   let dynamicFlip = 3613.50;
   const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 86, GAP_H = 10;
 
@@ -641,13 +661,12 @@
   let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
 
-  const OPTS = { hud: true, otlZone: true, profile: true, vwap: true, ema: false, sma200: true, levels: true, liq: true, otl: true };
+  const OPTS = { hud: true, otlZone: true, profile: true, clusterdelta: true, vwap: true, ema: false, sma200: true, levels: true, liq: true, otl: true };
   let KEY_LEVELS = [];
 
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
 
-  // FIXED: Safe Basis Calculation — never allows wild $40+ mismatch between Spot Eq and GC
   function getEffectiveBasis() {
     let base = 0;
     if (cmePrice !== null && liveSpot !== null) {
@@ -682,7 +701,6 @@
     return p - getEffectiveBasis();
   }
 
-  // Exact Binary Search to place every bubble on its exact timestamp candle
   function findExactCandleIndex(baseList, latest, tsMs, barMs) {
     const totalLen = baseList.length + 1;
     if (!totalLen) return -1;
@@ -835,15 +853,16 @@
 
   function syncToggleUI() {
     const map = {
-      hud:     { id: 'hudToggleBtn', label: 'HUD', cls: 'active-amber' },
-      otlZone: { id: 'otlZoneToggleBtn', label: 'Zones', cls: 'active-green' },
-      profile: { id: 'profileToggleBtn', label: 'VP', cls: 'active-cyan' },
-      vwap:    { id: 'vwapToggleBtn', label: 'VWAP', cls: 'active-cyan' },
-      ema:     { id: 'emaToggleBtn', label: 'EMA 9/21', cls: 'active-purple' },
-      sma200:  { id: 'sma200ToggleBtn', label: 'SMA 200', cls: 'active-cyan' },
-      levels:  { id: 'levelsToggleBtn', label: 'Levels', cls: 'active' },
-      liq:     { id: 'liqToggleBtn', label: 'Liquidity', cls: 'active-amber' },
-      otl:     { id: 'otlToggleBtn', label: 'Splash', cls: 'active-green' }
+      hud:          { id: 'hudToggleBtn', label: 'HUD', cls: 'active-amber' },
+      otlZone:      { id: 'otlZoneToggleBtn', label: 'Zones', cls: 'active-green' },
+      profile:      { id: 'profileToggleBtn', label: 'VP', cls: 'active-cyan' },
+      clusterdelta: { id: 'cdToggleBtn', label: 'MT4 CD', cls: 'active-cyan' },
+      vwap:         { id: 'vwapToggleBtn', label: 'VWAP', cls: 'active-cyan' },
+      ema:          { id: 'emaToggleBtn', label: 'EMA 9/21', cls: 'active-purple' },
+      sma200:       { id: 'sma200ToggleBtn', label: 'SMA 200', cls: 'active-cyan' },
+      levels:       { id: 'levelsToggleBtn', label: 'Levels', cls: 'active' },
+      liq:          { id: 'liqToggleBtn', label: 'Liquidity', cls: 'active-amber' },
+      otl:          { id: 'otlToggleBtn', label: 'Splash', cls: 'active-green' }
     };
     Object.keys(map).forEach(k => {
       const m = map[k], el = document.getElementById(m.id); if (!el) return;
@@ -861,6 +880,7 @@
   function setTF(tf) {
     currentTF = tf;
     document.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === tf));
+    fxtpActive = false;
     loadKlines(); loadFXTPBars(tf);
   }
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
@@ -1171,6 +1191,7 @@
     } catch (e) {} finally { depthInFlight = false; }
   }
 
+  // FIXED: Ignore FXTP if it returns fewer than 10 candles so it NEVER wipes out the 500 M1 chart candles!
   let fxtpInFlight = false, fxtpActive = false;
   async function loadFXTPBars(tfStr) {
     if (fxtpInFlight) return false; fxtpInFlight = true;
@@ -1179,9 +1200,12 @@
     const tfNum = tfMap[tfStr || currentTF] || 5;
     try {
       const r = await fetchWithTimeout(`/api/fxtp-bars?tf=${tfNum}&bars=300`, {}, 8000), d = await r.json();
-      if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
-        if (dot) dot.classList.add('err'); if (txt) txt.textContent = d?.error ? 'FXTP Err' : 'FXTP Off';
-        fxtpActive = false; return false;
+      if (!d || !d.ok || !Array.isArray(d.candles) || d.candles.length < 10) {
+        if (dot) dot.classList.add('err');
+        if (txt) txt.textContent = (d && Array.isArray(d.candles) && d.candles.length > 0) ? `FXTP (${d.candles.length}) — Using WS` : (d?.error ? 'FXTP Err' : 'FXTP Off');
+        fxtpActive = false;
+        if (rawCandles.length < 10 && !isLoadingKlines) loadKlines();
+        return false;
       }
       if (dot) dot.classList.remove('err'); if (txt) txt.textContent = `FXTP ${d.sym || 'XAUUSD'} (${d.candles.length})`;
       fxtpActive = true;
@@ -1375,14 +1399,14 @@
 
     viewCount = Math.max(MIN_VIEW_COUNT, Math.min(maxViewCount(), Math.round(viewCount)));
     const count = viewCount;
-    viewOffset = Math.max(-Math.floor(count * 0.45), Math.min(Math.max(0, totalLen - 15), Math.round(viewOffset)));
+    viewOffset = Math.max(-Math.floor(count * 0.65), Math.min(Math.max(0, totalLen - 5), Math.round(viewOffset)));
     const rightBarIdx = totalLen - 1 - viewOffset, leftBarIdx = rightBarIdx - count + 1;
     const visStart = Math.max(0, leftBarIdx), visEnd = Math.min(totalLen, rightBarIdx + 1);
     const candles = []; for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
 
     const viewInfoEl = document.getElementById('viewInfo');
-    viewInfoEl.textContent = (viewOffset <= 0 ? `LIVE (${count}/${totalLen}) · AUTO FOLLOW` : `LIVE PAN -${viewOffset} · AUTO SCALE`);
-    viewInfoEl.style.color = '#a3ff12';
+    viewInfoEl.textContent = (viewOffset <= 0 ? `LIVE (${count}/${totalLen}) · AUTO FOLLOW` : `PAN -${viewOffset} (${count}/${totalLen})`);
+    viewInfoEl.style.color = viewOffset <= 0 ? '#a3ff12' : '#fbbf24';
 
     const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H, subTop = PAD_T + mainH + GAP_H;
     let cMin = Infinity, cMax = -Infinity;
@@ -1406,6 +1430,21 @@
 
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
+
+    // MT4 ClusterDelta Live Volume Profile Overlay (Right Side)
+    if (OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
+      ctx.save();
+      clusterDeltaObjects.forEach(obj => {
+        const pr = Number(obj.price);
+        if (!isFinite(pr) || pr < minP || pr > maxP) return;
+        const y = toY(pr);
+        const isBid = obj.name.toLowerCase().includes('bid') || obj.color === 255;
+        ctx.fillStyle = isBid ? 'rgba(239, 68, 68, 0.45)' : 'rgba(34, 197, 94, 0.45)';
+        const barW = 28;
+        ctx.fillRect(W - PAD_R - barW - 2, y - 1, barW, 2);
+      });
+      ctx.restore();
+    }
 
     if (OPTS.profile && totalLen > 0) {
       const vpType = document.getElementById('vpType').value;
@@ -1580,7 +1619,6 @@
 
     layoutRightLabels(rightLabels, PAD_T + 10, PAD_T + mainH - 10, curY, 16).forEach(lbl => drawPill(ctx, lbl.text, W - PAD_R - 9, lbl.drawY, lbl.bg, lbl.border, lbl.col, 'right', 5, lbl.h || 14));
 
-    // FIXED: Plot bubbles strictly on their exact timestamp candle — no vertical stacking on the last bar!
     if (OPTS.otl && candles.length > 0 && rawTrades.length > 0) {
       const barMs = TF_MS[currentTF] || 60000;
       const ff = document.getElementById('flowFilter').value;
@@ -1691,6 +1729,7 @@
     }
   }
 
+  // FIXED: Smooth Free Pan in X and Y directions with mouse drag
   const cv = document.getElementById('chartCanvas'), tt = document.getElementById('tt');
   cv.addEventListener('mousedown', e => {
     const rect = cv.getBoundingClientRect(); dragStartX = e.clientX; dragStartY = e.clientY; dragMoved = false; tt.style.display = 'none';
@@ -1701,10 +1740,14 @@
     const rect = cv.getBoundingClientRect(), dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
     if (isScalingPrice) { if (Math.abs(dy) > 2) { priceZoom = Math.max(0.2, Math.min(8, dragStartPriceZoom * Math.exp(dy * 0.006))); scheduleDraw(); } return; }
     if (isDragging) {
-      if (!dragMoved && Math.hypot(dx, dy) < 3) return;
+      if (!dragMoved && Math.hypot(dx, dy) < 2) return;
       dragMoved = true;
-      viewOffset = dragStartOffset + Math.round(dx / (Math.max(100, rect.width - PAD_L - PAD_R) / Math.max(MIN_VIEW_COUNT, viewCount)));
-      pricePan = 0.0; priceZoom = 1.0; scheduleDraw();
+      const plotW = Math.max(100, rect.width - PAD_L - PAD_R);
+      const mainH = Math.max(100, rect.height - PAD_T - PAD_B - SUB_H - GAP_H);
+      viewOffset = dragStartOffset + Math.round(dx / (plotW / Math.max(MIN_VIEW_COUNT, viewCount)));
+      const effSpan = lastBaseSpan * priceZoom;
+      pricePan = dragStartPricePan + (dy / mainH) * effSpan;
+      scheduleDraw();
     }
   });
   window.addEventListener('mouseup', () => { isDragging = false; isScalingPrice = false; dragMoved = false; cv.classList.remove('dragging', 'ns-resize'); });
@@ -1759,8 +1802,8 @@
 
   document.getElementById('manualOffsetInput').value = manualOffset;
   document.getElementById('manualBasisInput').value = manualBasisAdj;
-  syncToggleUI(); renderLadder(); renderActiveTradeBadge(); tickClock(); loadKlines(); loadFXTPBars(currentTF); connectTradeWS(); updateSpotOffset(); loadOTL(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
-  setInterval(tickClock, 1000); setInterval(updateSpotOffset, 4000); setInterval(loadOTL, 5000); setInterval(() => loadFXTPBars(currentTF), 10000); setInterval(loadSnapshots, 15000); setInterval(loadQuantExtra, 10000);
+  syncToggleUI(); renderLadder(); renderActiveTradeBadge(); tickClock(); loadKlines(); loadFXTPBars(currentTF); connectTradeWS(); updateSpotOffset(); loadOTL(); loadClusterDelta(); loadCME(); loadDepth(); loadContracts(); loadSnapshots(); loadQuantExtra();
+  setInterval(tickClock, 1000); setInterval(updateSpotOffset, 4000); setInterval(loadOTL, 5000); setInterval(loadClusterDelta, 3000); setInterval(() => loadFXTPBars(currentTF), 10000); setInterval(loadSnapshots, 15000); setInterval(loadQuantExtra, 10000);
   setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000); setInterval(() => loadContractProfile(activeContract), 30000);
   setInterval(loadCME, 60000); setInterval(loadDepth, 3000); setInterval(() => { if (liveFlowPulse && candleFlowPulse.size) scheduleDraw(); }, 300);
   window.addEventListener('resize', scheduleDraw);
