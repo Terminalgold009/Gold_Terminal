@@ -1468,19 +1468,12 @@
 
       const barMsAxis = TF_MS[currentTF] || 60000;
 
-      const vpObjs = clusterDeltaObjects.filter(obj => {
+      // MQL4: OBJ_RECTANGLE = 16 (Histogram Bars), OBJ_TREND = 2 / OBJ_HLINE = 1 (POC Lines)
+      const listToDraw = clusterDeltaObjects.filter(obj => {
+        const t = Number(obj.type);
         const nm = String(obj.name || '').toLowerCase();
-        return (
-          nm.includes('mp') ||
-          nm.includes('profile') ||
-          nm.includes('vp') ||
-          nm.includes('volume') ||
-          nm.includes('poc') ||
-          nm.includes('hist')
-        );
+        return t === 16 || t === 2 || t === 1 || nm.includes('poc') || nm.includes('mp') || nm.includes('vp');
       });
-
-      const listToDraw = vpObjs.length ? vpObjs : clusterDeltaObjects;
 
       listToDraw.forEach(obj => {
         const p1 = Number(obj.price);
@@ -1493,7 +1486,7 @@
 
         const y1 = toY(prTop);
         const y2 = toY(prBot);
-        const isLine = Math.abs(prTop - prBot) < 0.05 || String(obj.name || '').toLowerCase().includes('poc');
+        const isLine = Number(obj.type) === 1 || Math.abs(prTop - prBot) < 0.05 || String(obj.name || '').toLowerCase().includes('poc');
         const col = mqlColorToHex(obj.color);
 
         const t1Raw = Number(obj.time || 0);
@@ -1501,7 +1494,25 @@
         const t1Ms = t1Raw * (t1Raw > 0 && t1Raw < 1e12 ? 1000 : 1);
         const t2Ms = t2Raw * (t2Raw > 0 && t2Raw < 1e12 ? 1000 : 1);
 
-        if (t1Ms > 0 && t2Ms > t1Ms) {
+        if (isLine) {
+          ctx.globalAlpha = 0.90;
+          ctx.strokeStyle = col === 'rgb(0,0,0)' ? '#ff2222' : col;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          if (t1Ms > 0 && t2Ms > t1Ms) {
+            const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
+            const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
+            if (i1 >= 0 && i2 >= 0) {
+              ctx.moveTo(Math.min(toXGlobal(i1), toXGlobal(i2)), y1);
+              ctx.lineTo(Math.max(toXGlobal(i1), toXGlobal(i2)), y1);
+            } else {
+              ctx.moveTo(PAD_L, y1); ctx.lineTo(W - PAD_R, y1);
+            }
+          } else {
+            ctx.moveTo(PAD_L, y1); ctx.lineTo(W - PAD_R, y1);
+          }
+          ctx.stroke();
+        } else if (t1Ms > 0 && t2Ms > t1Ms) {
           const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
           const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
           if (i1 >= 0 && i2 >= 0) {
@@ -1509,21 +1520,10 @@
             const x2 = toXGlobal(i2);
             const leftX = Math.min(x1, x2);
             const width = Math.max(2, Math.abs(x2 - x1));
-
-            if (isLine) {
-              ctx.globalAlpha = 0.95;
-              ctx.strokeStyle = '#ff2222';
-              ctx.lineWidth = 1.5;
-              ctx.beginPath();
-              ctx.moveTo(leftX, y1);
-              ctx.lineTo(leftX + width, y1);
-              ctx.stroke();
-            } else {
-              const h = Math.max(2, Math.abs(y2 - y1));
-              ctx.globalAlpha = 0.65;
-              ctx.fillStyle = col;
-              ctx.fillRect(leftX, Math.min(y1, y2), width, h);
-            }
+            const h = Math.max(2, Math.abs(y2 - y1));
+            ctx.globalAlpha = 0.65;
+            ctx.fillStyle = col;
+            ctx.fillRect(leftX, Math.min(y1, y2), width, h);
           }
         }
       });
