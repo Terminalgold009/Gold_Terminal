@@ -248,13 +248,13 @@
       <button class="btn active-amber" id="hudToggleBtn" onclick="toggleOpt('hud')">HUD: ON</button>
       <button class="btn active-green" id="pulseToggleBtn" onclick="togglePulse()">Pulse: ON</button>
       <button class="btn active-green" id="otlZoneToggleBtn" onclick="toggleOpt('otlZone')">Zones: ON</button>
-      <button class="btn active-cyan" id="profileToggleBtn" onclick="toggleOpt('profile')">VP: ON</button>
+      <button class="btn" id="profileToggleBtn" onclick="toggleOpt('profile')">VP: OFF</button>
       <button class="btn active-cyan" id="cdToggleBtn" onclick="toggleOpt('clusterdelta')">MT4 CD: ON</button>
       <button class="btn active-cyan" id="vwapToggleBtn" onclick="toggleOpt('vwap')">VWAP: ON</button>
       <button class="btn active-purple" id="emaToggleBtn" onclick="toggleOpt('ema')">EMA 9/21: OFF</button>
       <button class="btn active-cyan" id="sma200ToggleBtn" onclick="toggleOpt('sma200')">SMA 200: ON</button>
       <button class="btn active" id="levelsToggleBtn" onclick="toggleOpt('levels')">Levels: ON</button>
-      <button class="btn active-amber" id="liqToggleBtn" onclick="toggleOpt('liq')">Liquidity: ON</button>
+      <button class="btn active-amber" id="liqToggleBtn" onclick="toggleOpt('liq')">Liquidity: OFF</button>
       <button class="btn active-green" id="otlToggleBtn" onclick="toggleOpt('otl')">Splash: ON</button>
       <button class="btn" onclick="exportCSV()" title="Download loaded OTL flow trades as CSV">CSV ↓</button>
       <button class="btn" onclick="resetToLive()" title="Jump to latest live candle & auto scale">⌖ Live</button>
@@ -593,8 +593,7 @@
   }
 
   let dynamicFlip = 3613.50;
-  // SUB_H & GAP_H set to 0 to completely remove bottom VOLUME x DELTA panel
-  const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 0, GAP_H = 0;
+  const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 86, GAP_H = 10;
 
   let currentTF = '5m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
   let callWallPrice = 3650.0, putWallPrice = 3600.0;
@@ -668,7 +667,8 @@
   let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
 
-  const OPTS = { hud: true, otlZone: true, profile: true, clusterdelta: true, vwap: true, ema: false, sma200: true, levels: true, liq: false, otl: true };
+  // Default: profile (session VP) is OFF so MT4 ClusterDelta MarketProfile shows cleanly
+  const OPTS = { hud: true, otlZone: true, profile: false, clusterdelta: true, vwap: true, ema: false, sma200: true, levels: true, liq: false, otl: true };
   let KEY_LEVELS = [];
 
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
@@ -1456,23 +1456,31 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // FP Markets MT4 Volume Profile / MarketProfile Renderer
+    // FP Markets MT4 Volume Profile / MarketProfile (Exact Mirror)
     if (OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
       ctx.save();
       const mqlColorToHex = (c) => {
         const n = Number(c);
-        if (!isFinite(n) || n < 0) return '#00bcd4';
+        if (!isFinite(n) || n < 0) return '#008b8b';
         const r = n & 0xff, g = (n >> 8) & 0xff, b = (n >> 16) & 0xff;
         return `rgb(${r},${g},${b})`;
       };
 
+      const barMsAxis = TF_MS[currentTF] || 60000;
+
       const vpObjs = clusterDeltaObjects.filter(obj => {
         const nm = String(obj.name || '').toLowerCase();
-        return nm.includes('profile') || nm.includes('mp_') || nm.includes('vp') || nm.includes('volume') || nm.includes('poc');
+        return (
+          nm.includes('mp') ||
+          nm.includes('profile') ||
+          nm.includes('vp') ||
+          nm.includes('volume') ||
+          nm.includes('poc') ||
+          nm.includes('hist')
+        );
       });
 
       const listToDraw = vpObjs.length ? vpObjs : clusterDeltaObjects;
-      const barMsAxis = TF_MS[currentTF] || 60000;
 
       listToDraw.forEach(obj => {
         const p1 = Number(obj.price);
@@ -1485,7 +1493,7 @@
 
         const y1 = toY(prTop);
         const y2 = toY(prBot);
-        const rectH = Math.max(2, Math.abs(y2 - y1));
+        const isLine = Math.abs(prTop - prBot) < 0.05 || String(obj.name || '').toLowerCase().includes('poc');
         const col = mqlColorToHex(obj.color);
 
         const t1Raw = Number(obj.time || 0);
@@ -1499,18 +1507,25 @@
           if (i1 >= 0 && i2 >= 0) {
             const x1 = toXGlobal(i1);
             const x2 = toXGlobal(i2);
-            const w = Math.max(3, Math.abs(x2 - x1));
-            ctx.globalAlpha = String(obj.name || '').toLowerCase().includes('poc') ? 0.85 : 0.42;
-            ctx.fillStyle = col;
-            ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2) - (rectH <= 2 ? 1 : 0), w, rectH);
-            return;
+            const leftX = Math.min(x1, x2);
+            const width = Math.max(2, Math.abs(x2 - x1));
+
+            if (isLine) {
+              ctx.globalAlpha = 0.95;
+              ctx.strokeStyle = '#ff2222';
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.moveTo(leftX, y1);
+              ctx.lineTo(leftX + width, y1);
+              ctx.stroke();
+            } else {
+              const h = Math.max(2, Math.abs(y2 - y1));
+              ctx.globalAlpha = 0.65;
+              ctx.fillStyle = col;
+              ctx.fillRect(leftX, Math.min(y1, y2), width, h);
+            }
           }
         }
-
-        // Fallback: right-side bar when time2 is missing
-        ctx.globalAlpha = 0.55;
-        ctx.fillStyle = col;
-        ctx.fillRect(W - PAD_R - 46, Math.min(y1, y2) - 1, 44, Math.max(2, rectH));
       });
       ctx.restore();
     }
@@ -1734,6 +1749,17 @@
 
     if (curY !== null) drawPill(ctx, curPrice.toFixed(2), W - PAD_R + 2, curY, '#facc15', '#facc15', '#000000', 'left', 6, 16);
 
+    ctx.strokeStyle = '#262626'; ctx.beginPath(); ctx.moveTo(PAD_L, subTop); ctx.lineTo(W - PAD_R, subTop); ctx.stroke();
+    ctx.fillStyle = '#9ca3af'; ctx.font = 'bold 9px Consolas, monospace'; ctx.fillText('VOLUME × DELTA', PAD_L + 4, subTop + 12);
+    if (candles.length > 0) {
+      const maxVol = Math.max(...candles.map(c=>c.vol||0), 0.1), maxAbsDelta = Math.max(...candles.map(c=>Math.abs(c.delta)), 0.05), zeroY = subTop + SUB_H * 0.64;
+      candles.forEach((c, i) => {
+        const xInt = Math.round(toXGlobal(visStart+i)), vh = (c.vol/maxVol)*(SUB_H*0.66), dh = (Math.abs(c.delta)/maxAbsDelta)*(SUB_H*0.30);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(xInt - halfBody, subTop + SUB_H - vh, bodyW, vh);
+        const dw = Math.max(1, bodyW - 2); ctx.fillStyle = c.delta >= 0 ? '#00e600' : '#ff1a1a';
+        ctx.fillRect(xInt - Math.floor(dw/2), c.delta >= 0 ? zeroY - dh : zeroY, dw, dh);
+      });
+    }
     ctx.strokeStyle = '#333333';
     ctx.beginPath(); ctx.moveTo(W-PAD_R, 0); ctx.lineTo(W-PAD_R, H); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(PAD_L, subTop+SUB_H); ctx.lineTo(W-PAD_R, subTop+SUB_H); ctx.stroke();
