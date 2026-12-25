@@ -580,7 +580,7 @@
     if (cdInFlight) return; cdInFlight = true;
     const dot = document.getElementById('cdDot'), txt = document.getElementById('cdText');
     try {
-      const r = await fetchWithTimeout('/api/clusterdelta-live', {}, 4000);
+      const r = await fetchWithTimeout('/api/clusterdelta-live', {}, 12000);
       const d = await r.json();
       if (!d || !d.ok) { if (dot) dot.classList.add('err'); if (txt) txt.textContent = 'MT4 CD Off'; return; }
       clusterDeltaObjects = Array.isArray(d.objects) ? d.objects : [];
@@ -1902,7 +1902,7 @@
   setInterval(tickClock, 1000);
   setInterval(() => loadKlines(false), 2000);
   setInterval(loadOTL, 5000);
-  setInterval(loadClusterDelta, 3000);
+  setInterval(loadClusterDelta, 8000);
   setInterval(loadSnapshots, 15000);
   setInterval(loadQuantExtra, 10000);
   setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000);
