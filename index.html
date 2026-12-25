@@ -1374,7 +1374,7 @@
     let cMin = Infinity, cMax = -Infinity;
     candles.forEach(c => { if (c.low < cMin) cMin = c.low; if (c.high > cMax) cMax = c.high; });
     if (!isFinite(cMin)) { cMin = latest.low - 5; cMax = latest.high + 5; }
-    const padPrice = Math.max(2.0, cMax - cMin) * 0.16;
+    const padPrice = Math.max(1.5, cMax - cMin) * 0.14;
     const baseMid = (cMin - padPrice + cMax + padPrice) / 2, baseSpan = Math.max(1.0, (cMax + padPrice) - (cMin - padPrice));
     lastBaseSpan = baseSpan;
     const effSpan = baseSpan * priceZoom, effMid = baseMid + pricePan, minP = effMid - effSpan / 2, maxP = effMid + effSpan / 2;
@@ -1425,7 +1425,7 @@
         const y = toY(pr);
         const isBid = obj.name.toLowerCase().includes('bid') || obj.color === 255;
         ctx.fillStyle = isBid ? 'rgba(239, 68, 68, 0.45)' : 'rgba(34, 197, 94, 0.45)';
-        const barW = 28;
+        const barW = 24;
         ctx.fillRect(W - PAD_R - barW - 2, y - 1, barW, 2);
       });
       ctx.restore();
@@ -1452,7 +1452,7 @@
         });
         Object.values(groups).forEach(g => {
           if (g.endIdx < leftBarIdx || g.startIdx > rightBarIdx || g.candles.length < 3) return;
-          const xStart = toXGlobal(g.startIdx), xEnd = toXGlobal(g.endIdx), trueSessW = Math.max(24, xEnd - xStart), maxBarW = Math.min(180, trueSessW * 0.58);
+          const xStart = toXGlobal(g.startIdx), xEnd = toXGlobal(g.endIdx), trueSessW = Math.max(24, xEnd - xStart), maxBarW = Math.min(110, trueSessW * 0.42);
           const lo = Math.min(...g.candles.map(c=>c.low)), hi = Math.max(...g.candles.map(c=>c.high));
           const rowsCount = Math.min(60, Math.max(28, vpRowNum)), step = Math.max(0.4, hi-lo) / rowsCount;
           const rows = Array.from({ length: rowsCount }, (_, i) => ({ idx: i, pMid: lo + (i + 0.5) * step, vol: 0, buyVol: 0, sellVol: 0 }));
@@ -1477,12 +1477,12 @@
             const wTotal = (r.vol / maxVol) * maxBarW; if (wTotal < 1) return;
             const inVA = r.idx >= lowIdx && r.idx <= highIdx;
             if (vpType === 'askbid') {
-              ctx.globalAlpha = inVA ? 0.75 : 0.30;
+              ctx.globalAlpha = inVA ? 0.65 : 0.25;
               const wB = (r.buyVol / maxVol) * maxBarW, wS = (r.sellVol / maxVol) * maxBarW;
               ctx.fillStyle = '#00e5ff'; ctx.fillRect(xStart, yC - bH / 2, wB, bH);
               ctx.fillStyle = '#ff3b30'; ctx.fillRect(xStart + wB, yC - bH / 2, wS, bH);
             } else {
-              ctx.globalAlpha = r.idx === pocIdx ? 0.92 : (inVA ? 0.55 : 0.25);
+              ctx.globalAlpha = r.idx === pocIdx ? 0.88 : (inVA ? 0.42 : 0.20);
               ctx.fillStyle = r.idx === pocIdx ? g.def.poc : (inVA ? g.def.va : g.def.out);
               ctx.fillRect(xStart, yC - bH / 2, wTotal, bH);
             }
@@ -1503,15 +1503,15 @@
 
     if (OPTS.liq && (depthBids.length || depthAsks.length)) {
       const maxUsd = Math.max(...depthBids.map(b=>b.usd), ...depthAsks.map(a=>a.usd), 1);
-      depthBids.forEach(b => { const pr = b.price+eo; if (pr<minP||pr>maxP) return; const bw = Math.max(6,(b.usd/maxUsd)*(plotW*0.20)); ctx.fillStyle='rgba(249,115,22,0.28)'; ctx.fillRect(W-PAD_R-bw, toY(pr)-2, bw, 4); });
-      depthAsks.forEach(a => { const pr = a.price+eo; if (pr<minP||pr>maxP) return; const aw = Math.max(6,(a.usd/maxUsd)*(plotW*0.20)); ctx.fillStyle='rgba(250,204,21,0.28)'; ctx.fillRect(W-PAD_R-aw, toY(pr)-2, aw, 4); });
+      depthBids.forEach(b => { const pr = b.price+eo; if (pr<minP||pr>maxP) return; const bw = Math.max(6,(b.usd/maxUsd)*(plotW*0.14)); ctx.fillStyle='rgba(249,115,22,0.28)'; ctx.fillRect(W-PAD_R-bw, toY(pr)-2, bw, 4); });
+      depthAsks.forEach(a => { const pr = a.price+eo; if (pr<minP||pr>maxP) return; const aw = Math.max(6,(a.usd/maxUsd)*(plotW*0.14)); ctx.fillStyle='rgba(250,204,21,0.28)'; ctx.fillRect(W-PAD_R-aw, toY(pr)-2, aw, 4); });
     }
 
     if (OPTS.levels) {
       KEY_LEVELS.forEach(lvl => {
         if (lvl.isSpot || lvl.price < minP || lvl.price > maxP) return;
         const y = toY(lvl.price);
-        ctx.save(); ctx.setLineDash(lvl.dash); ctx.strokeStyle = lvl.color; ctx.lineWidth = 0.95; ctx.globalAlpha = 0.78;
+        ctx.save(); ctx.setLineDash(lvl.dash); ctx.strokeStyle = lvl.color; ctx.lineWidth = 1.05; ctx.globalAlpha = 0.85;
         ctx.beginPath(); ctx.moveTo(PAD_L, y); ctx.lineTo(W - PAD_R, y); ctx.stroke(); ctx.restore();
         rightLabels.push({ text: `${lvl.short} $${lvl.price.toFixed(1)}`, idealY: y, bg: 'rgba(0,0,0,0.92)', border: lvl.color, col: lvl.color, h: 14 });
       });
@@ -1533,13 +1533,17 @@
       candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
 
-    let bodyW = Math.max(3, Math.min(11, Math.floor(stepX * 0.62))); if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
+    // CRISP, CLEAR CANDLESTICKS
+    let bodyW = Math.max(3, Math.min(13, Math.floor(stepX * 0.68)));
+    if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
     candles.forEach((c, i) => {
       const xInt = Math.floor(toXGlobal(visStart + i)), cx = xInt + 0.5, yO = toY(c.open), yC = toY(c.close), yH = toY(c.high), yL = toY(c.low);
       const col = c.close >= c.open ? '#00e600' : '#ff1a1a';
-      ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx, Math.round(yH)); ctx.lineTo(cx, Math.round(yL)); ctx.stroke();
-      ctx.fillStyle = col; ctx.fillRect(xInt - halfBody, Math.round(Math.min(yO, yC)), bodyW, Math.max(1, Math.round(Math.abs(yC - yO))));
+      ctx.strokeStyle = col; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(cx, Math.round(yH)); ctx.lineTo(cx, Math.round(yL)); ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.fillRect(xInt - halfBody, Math.round(Math.min(yO, yC)), bodyW, Math.max(2, Math.round(Math.abs(yC - yO))));
       plottedCandles.push({ cx, halfW: Math.max(3, stepX * 0.5), candle: c });
     });
 
@@ -1563,6 +1567,7 @@
       });
     }
 
+    // COMPACT LEFT VOLUME/DELTA PROFILE (max 54px wide so candles stay crystal clear)
     if (OPTS.otlZone) {
       const binSize = parseFloat(document.getElementById('zoneBinSize').value) || 2.5;
       const minPrem = Number(document.getElementById('minPrem').value) || 0;
@@ -1577,7 +1582,8 @@
         if (grp === 'BUY') bins[key].buy += prem; else if (grp === 'SELL') bins[key].sell += prem; else bins[key].hedge += prem;
         bins[key].total += prem;
       });
-      const binList = Object.values(bins), maxTotal = Math.max(...binList.map(b => b.total), 1), maxBarW = Math.min(115, plotW * 0.11);
+      const binList = Object.values(bins), maxTotal = Math.max(...binList.map(b => b.total), 1);
+      const maxBarW = Math.min(54, plotW * 0.065);
       binList.forEach(b => {
         const yTop = toY(b.price + binSize) + 1, yBot = toY(b.price) - 1, h = Math.max(4, yBot - yTop);
         let xCur = PAD_L;
@@ -1585,13 +1591,13 @@
         if (wB > 0.5) { ctx.fillStyle = 'rgba(34,197,94,0.58)'; ctx.fillRect(xCur, yTop, wB, h); xCur += wB; }
         if (wS > 0.5) { ctx.fillStyle = 'rgba(239,68,68,0.58)'; ctx.fillRect(xCur, yTop, wS, h); xCur += wS; }
         if (wH > 0.5) { ctx.fillStyle = 'rgba(37,99,235,0.62)'; ctx.fillRect(xCur, yTop, wH, h); xCur += wH; }
-        if (h >= 9 && b.total >= maxTotal * 0.22) {
+        if (h >= 10 && b.total >= maxTotal * 0.30) {
           const delta = b.buy - b.sell, totTxt = fmtCompactK(b.total), delTxt = `(${fmtSignedCompactK(delta)})`;
-          ctx.font = 'bold 8.5px Consolas, monospace'; const ty = yTop + h / 2 + 3;
-          ctx.fillStyle = '#f8fafc'; ctx.fillText(totTxt, xCur + 3, ty);
+          ctx.font = 'bold 8px Consolas, monospace'; const ty = yTop + h / 2 + 2.5;
+          ctx.fillStyle = '#f8fafc'; ctx.fillText(totTxt, xCur + 2, ty);
           const twTot = ctx.measureText(totTxt).width;
           ctx.fillStyle = delta > 0 ? '#4ade80' : (delta < 0 ? '#f87171' : '#fbbf24');
-          ctx.fillText(delTxt, xCur + 6 + twTot, ty);
+          ctx.fillText(delTxt, xCur + 4 + twTot, ty);
         }
       });
     }
