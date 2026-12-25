@@ -258,7 +258,7 @@
       <button class="btn active-green" id="otlToggleBtn" onclick="toggleOpt('otl')">Splash: ON</button>
       <button class="btn" onclick="exportCSV()" title="Download loaded OTL flow trades as CSV">CSV ↓</button>
       <button class="btn" onclick="resetToLive()" title="Jump to latest live candle & auto scale">⌖ Live</button>
-      <button class="btn" onclick="loadOTL(); loadClusterDelta(); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(); loadCME(); updateSpotOffset(); loadQuantExtra();">↻</button>
+      <button class="btn" onclick="loadOTL(); loadClusterDelta(); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(true); loadCME(); updateSpotOffset(); loadQuantExtra();">↻</button>
       <button class="btn btn-green" onclick="toggleBot()">@GoldFXZbot</button>
     </div>
   </header>
@@ -482,7 +482,6 @@
   const MT4_OFFSET_MS = 2 * 60 * 60 * 1000;
   const TF_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000 };
 
-  // ===== FP MARKETS (MT4) STYLE TIGHT CANDLE STEP ZOOM =====
   const DEFAULT_BAR_STEP = 7.5;
   const MIN_BAR_STEP = 2.5;
   const MAX_BAR_STEP = 34.0;
@@ -490,7 +489,6 @@
   let viewOffset = 0;
   let priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
 
-  // ===== PER-TIMEFRAME CANDLE HISTORY CACHE (MERGE, NEVER WIPE OLD CANDLES) =====
   const candlesByTF = {
     '1m': new Map(),
     '5m': new Map(),
@@ -675,7 +673,6 @@
   function markCandlesDirty() { closedVersion++; vpCacheKey = ''; }
   function effOffset() { return priceOffset + manualOffset; }
 
-  // ===== AUTO-RESAMPLE M1 MT4 CANDLES INTO 5M / 15M / 30M / 1H =====
   function aggregateCandles(m1List, tf) {
     if (!Array.isArray(m1List) || !m1List.length) return [];
     const barMs = TF_MS[tf] || 60000;
@@ -713,7 +710,6 @@
     const nativeList = tfMap && tfMap.size ? Array.from(tfMap.values()).sort((a, b) => a.time - b.time) : [];
     const resampled = baseMT4Candles.length ? aggregateCandles(baseMT4Candles, currentTF) : [];
 
-    // Use whichever source has MORE historical candles for the selected timeframe
     if (nativeList.length >= resampled.length && nativeList.length > 0) {
       rawCandles = nativeList;
     } else if (resampled.length > 0) {
@@ -956,7 +952,7 @@
     priceZoom = 1.0;
     pricePan = 0.0;
     applyTimeframeCandles();
-    loadKlines(true); // Always request full history for this TF from MT4 backend
+    loadKlines(true);
   }
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
   function resetToLive() { viewOffset = 0; barStep = DEFAULT_BAR_STEP; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
@@ -1178,7 +1174,6 @@
     updateTradePlanStrip();
   }
 
-  // ===== MT4 DIRECT CANDLES LOADER WITH FULL HISTORY REQUEST & MERGE =====
   async function loadKlines(forceTF = false) {
     if (isLoadingKlines && !forceTF) return;
     isLoadingKlines = true;
@@ -1206,16 +1201,27 @@
 
       if (!incoming.length) return;
 
-      // Merge into per-timeframe history map so old candles are never wiped out
-      if (!candlesByTF[reqTF]) candlesByTF[reqTF] = new Map();
-      const tfMap = candlesByTF[reqTF];
-      incoming.forEach(c => tfMap.set(c.time, c));
+      // Check if incoming candles actually match the requested timeframe (avoid 1M showing as 1H)
+      let isNativeTF = true;
+      if (reqTF !== '1m' && incoming.length >= 2) {
+        const diffMs = Math.abs(incoming[1].time - incoming[0].time);
+        const expectedMs = TF_MS[reqTF] || 60000;
+        if (diffMs < expectedMs * 0.8) {
+          isNativeTF = false;
+        }
+      }
 
-      // Also keep 1M merged into baseMT4Candles for resampling fallback
-      if (reqTF === '1m') {
-        baseMT4Candles = Array.from(tfMap.values()).sort((a, b) => a.time - b.time);
-      } else if (!baseMT4Candles.length) {
-        baseMT4Candles = incoming.slice().sort((a, b) => a.time - b.time);
+      if (isNativeTF) {
+        if (!candlesByTF[reqTF]) candlesByTF[reqTF] = new Map();
+        const tfMap = candlesByTF[reqTF];
+        incoming.forEach(c => tfMap.set(c.time, c));
+        if (reqTF === '1m') {
+          baseMT4Candles = Array.from(tfMap.values()).sort((a, b) => a.time - b.time);
+        }
+      } else {
+        // Backend returned 1M candles regardless of tf -> store them as 1M so 5M/15M/30M/1H resample accurately
+        incoming.forEach(c => candlesByTF['1m'].set(c.time, c));
+        baseMT4Candles = Array.from(candlesByTF['1m'].values()).sort((a, b) => a.time - b.time);
       }
 
       mt4SymbolName = d.symbol || 'XAUUSD';
