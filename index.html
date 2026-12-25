@@ -483,12 +483,21 @@
   const TF_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000 };
 
   // ===== FP MARKETS (MT4) STYLE TIGHT CANDLE STEP ZOOM =====
-  const DEFAULT_BAR_STEP = 7.5;   // Compact tight spacing like FP Markets MT4
-  const MIN_BAR_STEP = 2.5;       // Zoomed way out (lots of candles packed tight)
-  const MAX_BAR_STEP = 34.0;      // Zoomed way in (big wide candles)
-  let barStep = DEFAULT_BAR_STEP; // Pixels per candle (body + tiny gap)
-  let viewOffset = 0;             // Bars shifted left from latest candle
+  const DEFAULT_BAR_STEP = 7.5;
+  const MIN_BAR_STEP = 2.5;
+  const MAX_BAR_STEP = 34.0;
+  let barStep = DEFAULT_BAR_STEP;
+  let viewOffset = 0;
   let priceZoom = 1.0, pricePan = 0.0, lastBaseSpan = 20.0;
+
+  // ===== PER-TIMEFRAME CANDLE HISTORY CACHE (MERGE, NEVER WIPE OLD CANDLES) =====
+  const candlesByTF = {
+    '1m': new Map(),
+    '5m': new Map(),
+    '15m': new Map(),
+    '30m': new Map(),
+    '1h': new Map()
+  };
 
   function formatBDTime(tsMs, withSeconds = false) {
     const d = new Date(tsMs + BD_OFFSET_MS);
@@ -700,9 +709,18 @@
   }
 
   function applyTimeframeCandles() {
-    if (!baseMT4Candles.length) return;
-    rawCandles = aggregateCandles(baseMT4Candles, currentTF);
-    if (!rawCandles.length) return;
+    const tfMap = candlesByTF[currentTF];
+    const nativeList = tfMap && tfMap.size ? Array.from(tfMap.values()).sort((a, b) => a.time - b.time) : [];
+    const resampled = baseMT4Candles.length ? aggregateCandles(baseMT4Candles, currentTF) : [];
+
+    // Use whichever source has MORE historical candles for the selected timeframe
+    if (nativeList.length >= resampled.length && nativeList.length > 0) {
+      rawCandles = nativeList;
+    } else if (resampled.length > 0) {
+      rawCandles = resampled;
+    } else {
+      return;
+    }
 
     const tfLabel = currentTF.toUpperCase();
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
@@ -937,11 +955,8 @@
     viewOffset = 0;
     priceZoom = 1.0;
     pricePan = 0.0;
-    if (baseMT4Candles.length) {
-      applyTimeframeCandles();
-    } else {
-      loadKlines();
-    }
+    applyTimeframeCandles();
+    loadKlines(true); // Always request full history for this TF from MT4 backend
   }
   function resetPriceScale() { priceZoom = 1.0; pricePan = 0.0; scheduleDraw(); }
   function resetToLive() { viewOffset = 0; barStep = DEFAULT_BAR_STEP; priceZoom = 1.0; pricePan = 0.0; vpCacheKey = ''; scheduleDraw(); }
@@ -1163,21 +1178,23 @@
     updateTradePlanStrip();
   }
 
-  // ===== MT4 DIRECT CANDLES LOADER WITH AUTO-RESAMPLING =====
-  async function loadKlines() {
-    if (isLoadingKlines) return;
+  // ===== MT4 DIRECT CANDLES LOADER WITH FULL HISTORY REQUEST & MERGE =====
+  async function loadKlines(forceTF = false) {
+    if (isLoadingKlines && !forceTF) return;
     isLoadingKlines = true;
+    const reqTF = currentTF;
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     try {
-      const r = await fetchWithTimeout(`/api/mt4-candles?tf=${encodeURIComponent(currentTF)}`, { cache: 'no-store' }, 5000);
+      const url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=5000&count=5000&all=1`;
+      const r = await fetchWithTimeout(url, { cache: 'no-store' }, 6000);
       const d = await r.json();
       if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
         dot.className = 'dot err';
         txt.textContent = 'Waiting MT4 Candles...';
         return;
       }
-      const seen = new Set();
-      baseMT4Candles = d.candles.map(c => ({
+
+      const incoming = d.candles.map(c => ({
         time: Number(c.time),
         open: parseFloat(c.open),
         high: parseFloat(c.high),
@@ -1185,13 +1202,26 @@
         close: parseFloat(c.close),
         vol: parseFloat(c.vol) || 0,
         buyVol: parseFloat(c.buyVol) || 0
-      }))
-      .filter(c => c.time > 0 && isFinite(c.close) && !seen.has(c.time) && (seen.add(c.time), true))
-      .sort((a, b) => a.time - b.time);
+      })).filter(c => c.time > 0 && isFinite(c.close));
 
-      if (!baseMT4Candles.length) return;
+      if (!incoming.length) return;
+
+      // Merge into per-timeframe history map so old candles are never wiped out
+      if (!candlesByTF[reqTF]) candlesByTF[reqTF] = new Map();
+      const tfMap = candlesByTF[reqTF];
+      incoming.forEach(c => tfMap.set(c.time, c));
+
+      // Also keep 1M merged into baseMT4Candles for resampling fallback
+      if (reqTF === '1m') {
+        baseMT4Candles = Array.from(tfMap.values()).sort((a, b) => a.time - b.time);
+      } else if (!baseMT4Candles.length) {
+        baseMT4Candles = incoming.slice().sort((a, b) => a.time - b.time);
+      }
+
       mt4SymbolName = d.symbol || 'XAUUSD';
-      applyTimeframeCandles();
+      if (reqTF === currentTF) {
+        applyTimeframeCandles();
+      }
     } catch (e) {
       dot.className = 'dot err';
       txt.textContent = 'MT4 Feed Error';
@@ -1345,11 +1375,10 @@
 
     const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H, subTop = PAD_T + mainH + GAP_H;
 
-    // ===== FIXED FP MARKETS (MT4) STYLE FIXED PIXEL BAR STEP =====
     barStep = Math.max(MIN_BAR_STEP, Math.min(MAX_BAR_STEP, barStep));
     const stepX = barStep;
     const count = Math.max(10, Math.floor(plotW / stepX));
-    const rightMarginPx = 64; // Clean MT4-like breathing room on the right
+    const rightMarginPx = 64;
     const maxPanLeft = Math.max(0, totalLen - 2);
     const maxPanRight = Math.max(2, Math.floor(count * 0.40));
     viewOffset = Math.max(-maxPanRight, Math.min(maxPanLeft, Math.round(viewOffset)));
@@ -1361,7 +1390,6 @@
     const candles = [];
     for (let i = visStart; i < visEnd; i++) candles.push(getCandleAt(pack, i));
 
-    // Anchor candles to the RIGHT side so even with 40 candles they stay packed tightly like MT4!
     const rightAnchorX = W - PAD_R - rightMarginPx;
     const toXGlobal = g => rightAnchorX - (rightBarIdx - g) * stepX;
 
@@ -1533,7 +1561,6 @@
       candles.forEach((c, i) => { const x=toXGlobal(visStart+i), y=toY(c.ema21); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); }); ctx.stroke(); ctx.restore();
     }
 
-    // Tight candle body width (76% of stepX, minimal clean MT4 gap)
     let bodyW = Math.max(1, Math.min(26, Math.round(stepX * 0.76)));
     if (bodyW % 2 === 0 && bodyW > 2) bodyW -= 1;
     const halfBody = Math.floor(bodyW / 2);
@@ -1722,7 +1749,6 @@
   });
   window.addEventListener('mouseup', () => { isDragging = false; isScalingPrice = false; dragMoved = false; cv.classList.remove('dragging', 'ns-resize'); });
 
-  // ===== FIXED: MIDDLE MOUSE WHEEL UP = BIGGER CANDLES, DOWN = SMALLER/TIGHTER CANDLES =====
   cv.addEventListener('wheel', e => {
     e.preventDefault();
     const rect = cv.getBoundingClientRect();
@@ -1732,8 +1758,6 @@
       const panStep = Math.max(2, Math.round(24 / Math.max(MIN_BAR_STEP, barStep)));
       viewOffset += ((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) > 0 ? -panStep : panStep);
     } else {
-      // Scroll UP (deltaY < 0) => zoom IN (bigger candles)
-      // Scroll DOWN (deltaY > 0) => zoom OUT (smaller, tighter candles)
       const factor = e.deltaY < 0 ? 1.15 : 0.87;
       barStep = Math.max(MIN_BAR_STEP, Math.min(MAX_BAR_STEP, barStep * factor));
     }
@@ -1786,9 +1810,9 @@
   document.getElementById('manualOffsetInput').value = manualOffset;
   document.getElementById('manualBasisInput').value = manualBasisAdj;
   syncToggleUI(); renderLadder(); renderActiveTradeBadge(); tickClock();
-  loadKlines(); loadOTL(); loadClusterDelta(); loadCME(); loadContracts(); loadSnapshots(); loadQuantExtra();
+  loadKlines(true); loadOTL(); loadClusterDelta(); loadCME(); loadContracts(); loadSnapshots(); loadQuantExtra();
   setInterval(tickClock, 1000);
-  setInterval(loadKlines, 2000);
+  setInterval(() => loadKlines(false), 2000);
   setInterval(loadOTL, 5000);
   setInterval(loadClusterDelta, 3000);
   setInterval(loadSnapshots, 15000);
