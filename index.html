@@ -1456,7 +1456,7 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // FP Markets MT4 Volume Profile / MarketProfile (Exact Mirror - Fixed)
+    // FP Markets MT4 Volume Profile / MarketProfile (Exact Mirror - FIXED)
     if (OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
       ctx.save();
       const mqlColorToHex = (c) => {
@@ -1468,33 +1468,31 @@
 
       const barMsAxis = TF_MS[currentTF] || 60000;
 
-      // শুধু আসল Volume Profile Rectangle বার (type 16) এবং POC/Level লাইন (type 1, 2) নাও
-      const rectBars = [];
-      const lineObjs = [];
+      // Helper: convert MT4 timestamp to exact canvas X (supports out-of-range extrapolation)
+      const timeToX = (tMs) => {
+        const idx = findExactCandleIndex(pack.baseList, pack.latest, tMs, barMsAxis);
+        if (idx >= 0) return toXGlobal(idx);
+        const firstT = pack.baseList.length ? pack.baseList[0].time : pack.latest.time;
+        if (tMs < firstT) {
+          const barsBack = (firstT - tMs) / barMsAxis;
+          return toXGlobal(0) - barsBack * stepX;
+        }
+        const barsFwd = (tMs - pack.latest.time) / barMsAxis;
+        return toXGlobal(totalLen - 1) + barsFwd * stepX;
+      };
+
+      // Calculate thin histogram bar thickness from price step (~$0.10 in ClusterDelta JSON)
+      const pxPerDollar = mainH / Math.max(maxP - minP, 0.01);
+      const vpBarLineWidth = Math.max(1.0, Math.min(3.0, pxPerDollar * 0.08));
 
       clusterDeltaObjects.forEach(obj => {
+        const nm = String(obj.name || '');
+        const nmLow = nm.toLowerCase();
         const t = Number(obj.type);
         const p1 = Number(obj.price);
         const p2 = Number(obj.price2 || p1);
         if (!isFinite(p1) || p1 <= 0) return;
 
-        const nm = String(obj.name || '').toLowerCase();
-        const isLine = t === 1 || Math.abs(p1 - p2) < 0.05 || nm.includes('poc');
-
-        if (isLine) {
-          lineObjs.push(obj);
-        } else if (t === 16) {
-          // অতিরিক্ত বড়/পুরো চার্ট-জুড়ে থাকা ব্যাকগ্রাউন্ড বক্স বাদ দাও
-          if (Math.abs(p1 - p2) <= 2.5) {
-            rectBars.push(obj);
-          }
-        }
-      });
-
-      // ১. আগে Histogram বারগুলো আঁকো (সঠিক X পজিশন ও সীমিত প্রস্থসহ)
-      rectBars.forEach(obj => {
-        const p1 = Number(obj.price);
-        const p2 = Number(obj.price2 || p1);
         const prTop = Math.max(p1, p2);
         const prBot = Math.min(p1, p2);
         if (prBot > maxP || prTop < minP) return;
@@ -1503,62 +1501,55 @@
         const t2Raw = Number(obj.time2 || obj.time || 0);
         const t1Ms = t1Raw * (t1Raw > 0 && t1Raw < 1e12 ? 1000 : 1);
         const t2Ms = t2Raw * (t2Raw > 0 && t2Raw < 1e12 ? 1000 : 1);
-        if (t1Ms <= 0 || t2Ms <= t1Ms) return;
+        if (t1Ms <= 0) return;
 
-        const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
-        const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
-        if (i1 < 0 || i2 < 0) return;
-
-        const x1 = toXGlobal(i1);
-        const x2 = toXGlobal(i2);
-        const leftX = Math.min(x1, x2);
-        // স্ক্রিনের বাইরে চলে যাওয়া বা অস্বাভাবিক চওড়া বার আটকে দাও
-        const rawW = Math.abs(x2 - x1);
-        if (rawW <= 0 || rawW > plotW * 0.75) return;
-
-        const y1 = toY(prTop);
-        const y2 = toY(prBot);
-        const h = Math.max(1.5, Math.min(8, Math.abs(y2 - y1)));
-
-        ctx.globalAlpha = 0.72;
-        ctx.fillStyle = mqlColorToHex(obj.color);
-        ctx.fillRect(leftX, Math.min(y1, y2), Math.max(2, rawW), h);
-      });
-
-      // ২. এরপর POC / রেড লাইনগুলো উপরে আঁকো
-      lineObjs.forEach(obj => {
-        const p1 = Number(obj.price);
-        if (p1 < minP || p1 > maxP) return;
-        const y = toY(p1);
+        const x1 = timeToX(t1Ms);
+        const x2 = t2Ms > t1Ms ? timeToX(t2Ms) : x1;
         const col = mqlColorToHex(obj.color);
 
-        const t1Raw = Number(obj.time || 0);
-        const t2Raw = Number(obj.time2 || obj.time || 0);
-        const t1Ms = t1Raw * (t1Raw > 0 && t1Raw < 1e12 ? 1000 : 1);
-        const t2Ms = t2Raw * (t2Raw > 0 && t2Raw < 1e12 ? 1000 : 1);
-
-        ctx.globalAlpha = 0.90;
-        ctx.strokeStyle = col === 'rgb(0,0,0)' ? '#ff2222' : col;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-
-        if (t1Ms > 0 && t2Ms > t1Ms) {
-          const i1 = findExactCandleIndex(pack.baseList, pack.latest, t1Ms, barMsAxis);
-          const i2 = findExactCandleIndex(pack.baseList, pack.latest, t2Ms, barMsAxis);
-          if (i1 >= 0 && i2 >= 0) {
-            ctx.moveTo(Math.min(toXGlobal(i1), toXGlobal(i2)), y);
-            ctx.lineTo(Math.max(toXGlobal(i1), toXGlobal(i2)), y);
+        // 1. VAL / VAH / POC Lines
+        if (nm.includes('VAL') || nm.includes('VAH') || nmLow.includes('poc') || t === 1) {
+          const y = toY(p1);
+          ctx.globalAlpha = 0.90;
+          ctx.strokeStyle = nmLow.includes('poc') ? '#ff2222' : (col === 'rgb(0,0,0)' ? '#3b82f6' : col);
+          ctx.lineWidth = nmLow.includes('poc') ? 1.8 : 1.2;
+          ctx.setLineDash(nm.includes('VAL') || nm.includes('VAH') ? [4, 3] : []);
+          ctx.beginPath();
+          if (t2Ms > t1Ms) {
+            ctx.moveTo(Math.min(x1, x2), y);
+            ctx.lineTo(Math.max(x1, x2), y);
           } else {
             ctx.moveTo(PAD_L, y);
             ctx.lineTo(W - PAD_R, y);
           }
-        } else {
-          ctx.moveTo(PAD_L, y);
-          ctx.lineTo(W - PAD_R, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
         }
-        ctx.stroke();
+        // 2. Volume Profile Histogram Bars (VPLine P...)
+        else if (nm.startsWith('VPLine P') || (t === 2 && Math.abs(prTop - prBot) < 0.05)) {
+          if (t2Ms <= t1Ms) return;
+          const y = toY(p1);
+          ctx.globalAlpha = 0.78;
+          ctx.strokeStyle = col === 'rgb(0,0,0)' ? '#008b8b' : col;
+          ctx.lineWidth = vpBarLineWidth;
+          ctx.beginPath();
+          ctx.moveTo(Math.min(x1, x2), y);
+          ctx.lineTo(Math.max(x1, x2), y);
+          ctx.stroke();
+        }
+        // 3. Thin Rectangle Bars (OBJ_RECTANGLE = 16) — ignore giant background boxes > $2.50 tall
+        else if (t === 16 && Math.abs(prTop - prBot) <= 2.5) {
+          if (t2Ms <= t1Ms) return;
+          const y1 = toY(prTop);
+          const y2 = toY(prBot);
+          const leftX = Math.min(x1, x2);
+          const width = Math.max(1.5, Math.abs(x2 - x1));
+          const h = Math.max(1.5, Math.abs(y2 - y1));
+          ctx.globalAlpha = 0.65;
+          ctx.fillStyle = col;
+          ctx.fillRect(leftX, Math.min(y1, y2), width, h);
+        }
       });
-
       ctx.restore();
     }
 
