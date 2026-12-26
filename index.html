@@ -549,7 +549,7 @@
     return ms;
   }
 
-  async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try { return await fetch(url, { ...options, signal: ctrl.signal }); } finally { clearTimeout(timer); }
@@ -565,7 +565,7 @@
   async function loadQuantExtra() {
     if (quantExtraInFlight) return; quantExtraInFlight = true;
     try {
-      const r = await fetchWithTimeout('/api/quant-extra', {}, 5000);
+      const r = await fetchWithTimeout('/api/quant-extra', {}, 10000);
       const q = await r.json();
       if (!q || !q.ok) return;
       if (q.vanna_flip !== null && isFinite(Number(q.vanna_flip))) vannaFlipPrice = Number(q.vanna_flip);
@@ -667,7 +667,6 @@
   let isDragging = false, isScalingPrice = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragStartOffset = 0, dragStartPricePan = 0, dragStartPriceZoom = 1.0;
   let mouseX = null, mouseY = null;
 
-  // Default: profile (session VP) is OFF so MT4 ClusterDelta MarketProfile shows cleanly
   const OPTS = { hud: true, otlZone: true, profile: false, clusterdelta: true, vwap: true, ema: false, sma200: true, levels: true, liq: false, otl: true };
   let KEY_LEVELS = [];
 
@@ -1023,7 +1022,7 @@
     if (contractsInFlight) return; contractsInFlight = true;
     const bar = document.getElementById('contractBar');
     try {
-      const r = await fetchWithTimeout('/api/otl-contracts', {}, 8000), res = await r.json();
+      const r = await fetchWithTimeout('/api/otl-contracts', {}, 12000), res = await r.json();
       if (!res.ok) { if (!activeContractsList.length) bar.innerHTML = `<span class="contract-label">CONTRACTS:</span><button class="ctab active" onclick="selectContract('${activeContract}')">${activeContract}</button>`; return; }
       const rawList = _extractListJS(res.data, ['contracts', 'active_contracts', 'data', 'results', 'items']);
       const normalized = rawList.map(c => typeof c === 'string' ? { symbol: c.replace(/[^a-zA-Z0-9_-]/g, ''), dte: '--', type: 'OPT', trades: 0, total_premium: 0 } : (c && typeof c === 'object' ? { symbol: String(c.symbol || c.contract || c.code || '').replace(/[^a-zA-Z0-9_-]/g, ''), dte: c.dte ?? '--', type: c.type || 'OPT', trades: c.trades ?? 0, total_premium: Number(c.total_premium || 0) } : null)).filter(x => x && x.symbol);
@@ -1045,7 +1044,7 @@
   async function loadContractProfile(sym) {
     if (profInFlight) return; profInFlight = true;
     try {
-      const r = await fetchWithTimeout(`/api/otl-profile/${encodeURIComponent(sym)}`, {}, 10000), res = await r.json();
+      const r = await fetchWithTimeout(`/api/otl-profile/${encodeURIComponent(sym)}`, {}, 12000), res = await r.json();
       if (!res.ok || !res.data || !Array.isArray(res.data.strikes)) return;
       const d = res.data; let maxCall = -1, maxPut = -1, cw = callWallPrice, pw = putWallPrice;
       const ref = latestSnapshot ? Number(latestSnapshot.atm_price) : (cmePrice || liveSpot || 3600);
@@ -1063,7 +1062,7 @@
   async function loadSnapshots() {
     if (snapInFlight) return; snapInFlight = true;
     try {
-      const r = await fetchWithTimeout('/api/otl-snapshots?hours=1&limit=1', {}, 9000), res = await r.json();
+      const r = await fetchWithTimeout('/api/otl-snapshots?hours=1&limit=1', {}, 12000), res = await r.json();
       const sList = _extractListJS(res?.data, ['snapshots', 'data', 'items', 'results']);
       const s = sList[0] || (res?.data && res.data.atm_price ? res.data : null);
       if (!res.ok || !s) return;
@@ -1182,7 +1181,7 @@
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     try {
       const url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=5000&count=5000&all=1`;
-      const r = await fetchWithTimeout(url, { cache: 'no-store' }, 6000);
+      const r = await fetchWithTimeout(url, { cache: 'no-store' }, 15000);
       const d = await r.json();
       if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
         dot.className = 'dot err';
@@ -1252,7 +1251,7 @@
   async function loadCME() {
     if (cmeInFlight) return; cmeInFlight = true;
     try {
-      const r = await fetchWithTimeout('/api/cme-gold', {}, 8000), d = await r.json();
+      const r = await fetchWithTimeout('/api/cme-gold', {}, 12000), d = await r.json();
       if (d.ok && d.price) { cmePrice = Number(d.price); document.getElementById('kpiCme').textContent = '$' + cmePrice.toFixed(2); updateBasis(); rebuildKeyLevels(); updateQuantAnalytics(); }
       else document.getElementById('kpiCmeSub').textContent = 'CME unavailable';
     } catch (e) { document.getElementById('kpiCmeSub').textContent = 'CME Offline'; } finally { cmeInFlight = false; }
@@ -1262,7 +1261,7 @@
     if (otlInFlight) return; otlInFlight = true;
     const dot = document.getElementById('syncDot'), txt = document.getElementById('syncText');
     try {
-      const r = await fetchWithTimeout('/api/otl-bubbles', {}, 8000), d = await r.json();
+      const r = await fetchWithTimeout('/api/otl-bubbles', {}, 15000), d = await r.json();
       if (!d.ok) { dot.classList.add('err'); txt.textContent = d.error || 'OTL Error'; return; }
       dot.classList.remove('err'); rawTrades = _extractListJS(d.trades, ['trades', 'data', 'results', 'items']); txt.textContent = `OTL ${rawTrades.length}`;
       updateAutoBasisFromOTL();
@@ -1456,9 +1455,8 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // FP Markets MT4 Volume Profile / MarketProfile (Exact Mirror - FIXED)
-      if (currentTF === '1m' && OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
-
+    // FP Markets MT4 Volume Profile / MarketProfile (M1 ONLY - Exact Mirror - FIXED)
+    if (currentTF === '1m' && OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
       ctx.save();
       const mqlColorToHex = (c) => {
         const n = Number(c);
@@ -1469,7 +1467,6 @@
 
       const barMsAxis = TF_MS[currentTF] || 60000;
 
-      // Helper: convert MT4 timestamp to exact canvas X (supports out-of-range extrapolation)
       const timeToX = (tMs) => {
         const idx = findExactCandleIndex(pack.baseList, pack.latest, tMs, barMsAxis);
         if (idx >= 0) return toXGlobal(idx);
@@ -1482,7 +1479,6 @@
         return toXGlobal(totalLen - 1) + barsFwd * stepX;
       };
 
-      // Calculate thin histogram bar thickness from price step (~$0.10 in ClusterDelta JSON)
       const pxPerDollar = mainH / Math.max(maxP - minP, 0.01);
       const vpBarLineWidth = Math.max(1.0, Math.min(3.0, pxPerDollar * 0.08));
 
@@ -1508,7 +1504,6 @@
         const x2 = t2Ms > t1Ms ? timeToX(t2Ms) : x1;
         const col = mqlColorToHex(obj.color);
 
-        // 1. VAL / VAH / POC Lines
         if (nm.includes('VAL') || nm.includes('VAH') || nmLow.includes('poc') || t === 1) {
           const y = toY(p1);
           ctx.globalAlpha = 0.90;
@@ -1526,7 +1521,6 @@
           ctx.stroke();
           ctx.setLineDash([]);
         }
-        // 2. Volume Profile Histogram Bars (VPLine P...)
         else if (nm.startsWith('VPLine P') || (t === 2 && Math.abs(prTop - prBot) < 0.05)) {
           if (t2Ms <= t1Ms) return;
           const y = toY(p1);
@@ -1538,7 +1532,6 @@
           ctx.lineTo(Math.max(x1, x2), y);
           ctx.stroke();
         }
-        // 3. Thin Rectangle Bars (OBJ_RECTANGLE = 16) — ignore giant background boxes > $2.50 tall
         else if (t === 16 && Math.abs(prTop - prBot) <= 2.5) {
           if (t2Ms <= t1Ms) return;
           const y1 = toY(prTop);
@@ -1901,11 +1894,11 @@
   syncToggleUI(); renderLadder(); renderActiveTradeBadge(); tickClock();
   loadKlines(true); loadOTL(); loadClusterDelta(); loadCME(); loadContracts(); loadSnapshots(); loadQuantExtra();
   setInterval(tickClock, 1000);
-  setInterval(() => loadKlines(false), 2000);
-  setInterval(loadOTL, 5000);
+  setInterval(() => loadKlines(false), 5000);
+  setInterval(loadOTL, 10000);
   setInterval(loadClusterDelta, 8000);
   setInterval(loadSnapshots, 15000);
-  setInterval(loadQuantExtra, 10000);
+  setInterval(loadQuantExtra, 12000);
   setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000);
   setInterval(() => loadContractProfile(activeContract), 30000);
   setInterval(loadCME, 60000);
