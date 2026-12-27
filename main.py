@@ -9,10 +9,19 @@ import threading
 import requests
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, Request, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 app = FastAPI(title="Gold Institutional Flow Terminal")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://live.otldata.com", "*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # ================= ENVIRONMENT VARIABLES (SAME NAMES) =================
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
