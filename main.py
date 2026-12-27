@@ -86,7 +86,9 @@ CONFIRM_TICKS = int(os.getenv("CONFIRM_TICKS", "2"))                   # 2 conse
 
 STATE_FILE = "auto_state.json"
 MT4_HISTORY_FILE = "mt4_candles_history.json"
+OTL_TRADES_HISTORY_FILE = "otl_trades_history.json"
 MAX_CANDLES_PER_TF = 10000
+MAX_OTL_TRADES_HISTORY = 10000
 BD_TZ = timezone(timedelta(hours=6))
 
 TF_MS = {
@@ -97,10 +99,11 @@ TF_MS = {
     "1h": 3_600_000,
 }
 
-# ================= OTL LOCAL BRIDGE STATE =================
+# ================= OTL LOCAL BRIDGE & PERSISTENT BUBBLE HISTORY =================
 otl_push_lock = threading.Lock()
 LATEST_OTL_PUSH = {
     "trades": None,
+    "trades_map": {},  # {trade_id: trade_dict} for permanent history
     "snapshots": None,
     "contracts": None,
     "profiles": {},
@@ -108,11 +111,84 @@ LATEST_OTL_PUSH = {
     "updated_at": 0,
 }
 OTL_PUSH_MAX_AGE_SEC = 180  # 3 minutes freshness window
+_last_otl_disk_save = 0.0
 
 def _otl_push_is_fresh() -> bool:
     with otl_push_lock:
         ts = LATEST_OTL_PUSH.get("updated_at", 0)
     return ts > 0 and (time.time() - ts) <= OTL_PUSH_MAX_AGE_SEC
+
+def _save_otl_trades_history(force: bool = False):
+    global _last_otl_disk_save
+    now = time.time()
+    if not force and (now - _last_otl_disk_save < 15.0):
+        return
+    _last_otl_disk_save = now
+    tmp = f"{OTL_TRADES_HISTORY_FILE}.tmp"
+    try:
+        with otl_push_lock:
+            trades_list = list(LATEST_OTL_PUSH["trades_map"].values())
+        trades_list.sort(key=lambda t: _parse_ts_to_epoch(t.get("timestamp")) or 0.0)
+        if len(trades_list) > MAX_OTL_TRADES_HISTORY:
+            trades_list = trades_list[-MAX_OTL_TRADES_HISTORY:]
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(trades_list, f)
+        os.replace(tmp, OTL_TRADES_HISTORY_FILE)
+    except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+
+def _load_otl_trades_history():
+    if not os.path.exists(OTL_TRADES_HISTORY_FILE):
+        return
+    try:
+        with open(OTL_TRADES_HISTORY_FILE, "r", encoding="utf-8") as f:
+            items = json.load(f)
+        if isinstance(items, list) and items:
+            with otl_push_lock:
+                for t in items:
+                    if isinstance(t, dict):
+                        tid = make_trade_id(t)
+                        LATEST_OTL_PUSH["trades_map"][tid] = t
+                merged = sorted(
+                    LATEST_OTL_PUSH["trades_map"].values(),
+                    key=lambda x: _parse_ts_to_epoch(x.get("timestamp")) or 0.0,
+                    reverse=True,
+                )
+                LATEST_OTL_PUSH["trades"] = merged[:MAX_OTL_TRADES_HISTORY]
+    except Exception:
+        pass
+
+def _merge_otl_trades(raw_trades) -> int:
+    items = _extract_list(raw_trades)
+    if not items:
+        with otl_push_lock:
+            return len(LATEST_OTL_PUSH["trades_map"])
+    with otl_push_lock:
+        tmap = LATEST_OTL_PUSH["trades_map"]
+        for t in items:
+            if isinstance(t, dict):
+                tid = make_trade_id(t)
+                tmap[tid] = t
+        if len(tmap) > MAX_OTL_TRADES_HISTORY:
+            sorted_items = sorted(
+                tmap.items(),
+                key=lambda kv: _parse_ts_to_epoch(kv[1].get("timestamp")) or 0.0,
+            )
+            tmap = dict(sorted_items[-MAX_OTL_TRADES_HISTORY:])
+            LATEST_OTL_PUSH["trades_map"] = tmap
+        merged = sorted(
+            tmap.values(),
+            key=lambda x: _parse_ts_to_epoch(x.get("timestamp")) or 0.0,
+            reverse=True,
+        )
+        LATEST_OTL_PUSH["trades"] = merged
+        count = len(merged)
+    _save_otl_trades_history(force=False)
+    return count
 
 # ================= CLUSTERDELTA LIVE BRIDGE STATE =================
 LATEST_CLUSTERDELTA = {
@@ -379,9 +455,10 @@ def _gap_is_valid(spot_price, cme_price) -> bool:
 async def otl_push(request: Request):
     try:
         data = await request.json()
+        t_count = 0
+        if "trades" in data and data["trades"] is not None:
+            t_count = _merge_otl_trades(data["trades"])
         with otl_push_lock:
-            if "trades" in data and data["trades"] is not None:
-                LATEST_OTL_PUSH["trades"] = data["trades"]
             if "snapshots" in data and data["snapshots"] is not None:
                 LATEST_OTL_PUSH["snapshots"] = data["snapshots"]
             if "contracts" in data and data["contracts"] is not None:
@@ -391,7 +468,8 @@ async def otl_push(request: Request):
             if "chart_data" in data and isinstance(data["chart_data"], dict):
                 LATEST_OTL_PUSH["chart_data"].update(data["chart_data"])
             LATEST_OTL_PUSH["updated_at"] = int(time.time())
-            t_count = len(_extract_list(LATEST_OTL_PUSH["trades"]))
+            if t_count == 0:
+                t_count = len(LATEST_OTL_PUSH["trades_map"])
         return {"ok": True, "trades_count": t_count, "updated_at": LATEST_OTL_PUSH["updated_at"]}
     except Exception as e:
         return {"ok": False, "error": str(e)}
@@ -782,24 +860,36 @@ def _fetch_otl(path: str, timeout: int = 12):
 
 @app.get("/api/otl-bubbles")
 def get_otl_bubbles():
-    if _otl_push_is_fresh():
-        with otl_push_lock:
-            pushed_trades = LATEST_OTL_PUSH.get("trades")
-        if pushed_trades is not None:
-            return {"ok": True, "trades": pushed_trades, "source": "local_bridge"}
+    with otl_push_lock:
+        has_history = len(LATEST_OTL_PUSH["trades_map"]) > 0
+        history_trades = list(LATEST_OTL_PUSH["trades"] or [])
+    if _otl_push_is_fresh() and has_history:
+        return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "local_bridge_history"}
 
     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
+        if has_history:
+            return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "saved_history"}
         return {"ok": False, "error": "OTL_EMAIL/OTL_PASSWORD, OTL_COOKIE ba local bridge set kora hoyni.", "trades": []}
-    url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=200"
+
+    url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=2000"
     try:
         r = otl_get(url, timeout=10)
         if _is_otl_auth_failure(r):
+            if has_history:
+                return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "saved_history"}
             return {"ok": False, "error": f"OTL auth/login failed (HTTP {r.status_code}). Email/Password/Cookie check korun.", "trades": []}
         if r.status_code != 200:
+            if has_history:
+                return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "saved_history"}
             return {"ok": False, "error": f"OTL HTTP {r.status_code}", "trades": []}
         raw = r.json()
-        return {"ok": True, "trades": raw}
+        _merge_otl_trades(raw)
+        with otl_push_lock:
+            merged_trades = list(LATEST_OTL_PUSH["trades"] or [])
+        return {"ok": True, "trades": merged_trades, "count": len(merged_trades), "source": "otl_live_merged"}
     except Exception as e:
+        if has_history:
+            return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "saved_history"}
         return {"ok": False, "error": str(e), "trades": []}
 
 @app.get("/api/otl-contracts")
@@ -2103,6 +2193,7 @@ def auto_signal_loop():
 def start_auto_engine():
     load_state()
     _load_mt4_history()
+    _load_otl_trades_history()
     t = threading.Thread(target=auto_signal_loop, daemon=True)
     t.start()
 
@@ -2112,6 +2203,8 @@ def health():
     with mt4_candles_lock:
         counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
         mt4_ok = bool(MT4_META.get("ok"))
+    with otl_push_lock:
+        otl_history_count = len(LATEST_OTL_PUSH["trades_map"])
     with state_lock:
         return {
             "ok": True,
@@ -2119,6 +2212,7 @@ def health():
             "gate_status": auto_state.get("gate_status"),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
             "otl_bridge_fresh": _otl_push_is_fresh(),
+            "otl_trades_history": otl_history_count,
             "mt4_candles_ok": mt4_ok,
             "mt4_candles_counts": counts,
             "last_check": auto_state.get("last_check"),
@@ -2137,13 +2231,16 @@ def get_auto_gate():
     with mt4_candles_lock:
         counts = {k: len(v) for k, v in MT4_CANDLES_BY_TF.items()}
         mt4_ok = bool(MT4_META.get("ok"))
+    with otl_push_lock:
+        otl_history_count = len(LATEST_OTL_PUSH["trades_map"])
     with state_lock:
         return {
             "enabled": auto_state.get("enabled"),
             "entry_mode": auto_state.get("entry_mode"),
             "tg_configured": bool(BOT_TOKEN and CHANNEL_ID),
-            "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE or _otl_push_is_fresh()),
+            "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE or _otl_push_is_fresh() or otl_history_count > 0),
             "otl_bridge_fresh": _otl_push_is_fresh(),
+            "otl_trades_history": otl_history_count,
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
             "mt4_candles_ok": mt4_ok,
             "mt4_candles_counts": counts,
