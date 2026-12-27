@@ -1,7 +1,4 @@
-import os
-
-# Read or construct the complete index.html with Exact MT4 ClusterDelta Volume Profile Mirror
-html_content = r'''<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -1914,8 +1911,3 @@ html_content = r'''<!DOCTYPE html>
 </script>
 </body>
 </html>'''
-
-with open("index.html", "w", encoding="utf-8") as f:
-    f.write(html_content)
-
-print("index.html created successfully, size:", os.path.getsize("index.html"), "bytes")
