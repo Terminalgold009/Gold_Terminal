@@ -594,7 +594,8 @@
   }
 
   let dynamicFlip = 3613.50;
-  const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 86, GAP_H = 10;
+  // Volume x Delta sub-panel removed (SUB_H = 0, GAP_H = 0)
+  const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 0, GAP_H = 0;
 
   let currentTF = '5m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
   let callWallPrice = 3650.0, putWallPrice = 3600.0;
@@ -1456,93 +1457,28 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // FP Markets MT4 MarketProfile / Volume Profile (M1 ONLY - Auto Timezone Sync)
-    if (currentTF === '1m' && OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
+    // Daily Period Separator (New BD Day Vertical Dashed Line)
+    if (candles.length > 1) {
       ctx.save();
-      const mqlColorToHex = (c) => {
-        const n = Number(c);
-        if (!isFinite(n) || n < 0) return '#008b8b';
-        const r = n & 0xff, g = (n >> 8) & 0xff, b = (n >> 16) & 0xff;
-        return `rgb(${r},${g},${b})`;
-      };
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.40)';
+      ctx.lineWidth = 1;
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 9.5px Consolas, monospace';
 
-      const barMsAxis = TF_MS[currentTF] || 60000;
-      // MT4 সার্ভার টাইম -> UTC মিলিসেকেন্ডে রূপান্তর (সাধারণত +2 বা +3 ঘণ্টা বাদ যাবে)
-      const srvOffsetMs = (typeof window.cdServerOffsetSec === 'number' ? window.cdServerOffsetSec : 7200) * 1000;
-
-      const timeToX = (tMs) => {
-        const utcMs = tMs - srvOffsetMs;
-        const idx = findExactCandleIndex(pack.baseList, pack.latest, utcMs, barMsAxis);
-        if (idx >= 0) return toXGlobal(idx);
-        const firstT = pack.baseList.length ? pack.baseList[0].time : pack.latest.time;
-        if (utcMs < firstT) return toXGlobal(0) - ((firstT - utcMs) / barMsAxis) * stepX;
-        return toXGlobal(totalLen - 1) + ((utcMs - pack.latest.time) / barMsAxis) * stepX;
-      };
-
-      const pxPerDollar = mainH / Math.max(maxP - minP, 0.01);
-      const vpBarLineWidth = Math.max(1.2, Math.min(3.5, pxPerDollar * 0.12));
-
-      clusterDeltaObjects.forEach(obj => {
-        const nm = String(obj.name || '');
-        const nmLow = nm.toLowerCase();
-        const t = Number(obj.type);
-        const p1 = Number(obj.price);
-        const p2 = Number(obj.price2 || p1);
-        if (!isFinite(p1) || p1 <= 0) return;
-
-        const prTop = Math.max(p1, p2);
-        const prBot = Math.min(p1, p2);
-        if (prBot > maxP || prTop < minP) return;
-
-        const t1Raw = Number(obj.time || 0);
-        const t2Raw = Number(obj.time2 || obj.time || 0);
-        const t1Ms = t1Raw * (t1Raw > 0 && t1Raw < 1e12 ? 1000 : 1);
-        const t2Ms = t2Raw * (t2Raw > 0 && t2Raw < 1e12 ? 1000 : 1);
-        if (t1Ms <= 0) return;
-
-        const x1 = timeToX(t1Ms);
-        const x2 = t2Ms > t1Ms ? timeToX(t2Ms) : x1;
-        const col = mqlColorToHex(obj.color);
-
-        // 1. POC / VAH / VAL লাইন
-        if (nm.includes('VAL') || nm.includes('VAH') || nmLow.includes('poc') || t === 1) {
-          const y = toY(p1);
-          ctx.globalAlpha = 0.95;
-          ctx.strokeStyle = nmLow.includes('poc') ? '#ff2222' : (col === 'rgb(0,0,0)' ? '#3b82f6' : col);
-          ctx.lineWidth = nmLow.includes('poc') ? 2.0 : 1.2;
-          ctx.setLineDash(nm.includes('VAL') || nm.includes('VAH') ? [4, 3] : []);
+      let prevDay = getBDDayKey(candles[0].time);
+      for (let i = 1; i < candles.length; i++) {
+        const curDay = getBDDayKey(candles[i].time);
+        if (curDay !== prevDay) {
+          const x = Math.round(toXGlobal(visStart + i)) + 0.5;
           ctx.beginPath();
-          if (t2Ms > t1Ms) {
-            ctx.moveTo(Math.min(x1, x2), y);
-            ctx.lineTo(Math.max(x1, x2), y);
-          } else {
-            ctx.moveTo(PAD_L, y);
-            ctx.lineTo(W - PAD_R, y);
-          }
+          ctx.moveTo(x, PAD_T);
+          ctx.lineTo(x, PAD_T + mainH);
           ctx.stroke();
-          ctx.setLineDash([]);
+          ctx.fillText(curDay.slice(5), x + 4, PAD_T + 12);
+          prevDay = curDay;
         }
-        // 2. Volume Profile Bars (Rectangle = 16)
-        else if (t === 16 && Math.abs(prTop - prBot) <= 2.5) {
-          if (t2Ms <= t1Ms) return;
-          const y1 = toY(prTop), y2 = toY(prBot);
-          ctx.globalAlpha = 0.72;
-          ctx.fillStyle = (col === 'rgb(0,0,0)') ? '#008b8b' : col;
-          ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.max(1.5, Math.abs(x2 - x1)), Math.max(1.5, Math.abs(y2 - y1)));
-        }
-        // 3. Volume Profile Lines (Trendline = 2)
-        else if (t === 2 && Math.abs(prTop - prBot) < 0.15) {
-          if (t2Ms <= t1Ms) return;
-          const y = toY(p1);
-          ctx.globalAlpha = 0.80;
-          ctx.strokeStyle = (col === 'rgb(0,0,0)') ? '#008b8b' : col;
-          ctx.lineWidth = vpBarLineWidth;
-          ctx.beginPath();
-          ctx.moveTo(Math.min(x1, x2), y);
-          ctx.lineTo(Math.max(x1, x2), y);
-          ctx.stroke();
-        }
-      });
+      }
       ctx.restore();
     }
 
@@ -1765,20 +1701,9 @@
 
     if (curY !== null) drawPill(ctx, curPrice.toFixed(2), W - PAD_R + 2, curY, '#facc15', '#facc15', '#000000', 'left', 6, 16);
 
-    ctx.strokeStyle = '#262626'; ctx.beginPath(); ctx.moveTo(PAD_L, subTop); ctx.lineTo(W - PAD_R, subTop); ctx.stroke();
-    ctx.fillStyle = '#9ca3af'; ctx.font = 'bold 9px Consolas, monospace'; ctx.fillText('VOLUME × DELTA', PAD_L + 4, subTop + 12);
-    if (candles.length > 0) {
-      const maxVol = Math.max(...candles.map(c=>c.vol||0), 0.1), maxAbsDelta = Math.max(...candles.map(c=>Math.abs(c.delta)), 0.05), zeroY = subTop + SUB_H * 0.64;
-      candles.forEach((c, i) => {
-        const xInt = Math.round(toXGlobal(visStart+i)), vh = (c.vol/maxVol)*(SUB_H*0.66), dh = (Math.abs(c.delta)/maxAbsDelta)*(SUB_H*0.30);
-        ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(xInt - halfBody, subTop + SUB_H - vh, bodyW, vh);
-        const dw = Math.max(1, bodyW - 2); ctx.fillStyle = c.delta >= 0 ? '#00e600' : '#ff1a1a';
-        ctx.fillRect(xInt - Math.floor(dw/2), c.delta >= 0 ? zeroY - dh : zeroY, dw, dh);
-      });
-    }
     ctx.strokeStyle = '#333333';
     ctx.beginPath(); ctx.moveTo(W-PAD_R, 0); ctx.lineTo(W-PAD_R, H); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(PAD_L, subTop+SUB_H); ctx.lineTo(W-PAD_R, subTop+SUB_H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(PAD_L, PAD_T + mainH); ctx.lineTo(W-PAD_R, PAD_T + mainH); ctx.stroke();
     ctx.fillStyle = '#facc15'; ctx.font = 'bold 10px Consolas, monospace';
     const barMsAxis = TF_MS[currentTF] || 60000;
     const axisStep = Math.max(1, Math.round(candles.length / 6));
@@ -1789,21 +1714,18 @@
       ctx.fillText(formatBDTime(candles[i].time, false), x - 14, H - 8);
     }
 
-    if (mouseX !== null && mouseY !== null && mouseX >= PAD_L && mouseX <= W - PAD_R && mouseY >= PAD_T && mouseY <= subTop + SUB_H) {
+    if (mouseX !== null && mouseY !== null && mouseX >= PAD_L && mouseX <= W - PAD_R && mouseY >= PAD_T && mouseY <= PAD_T + mainH) {
       ctx.save();
       ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)'; ctx.lineWidth = 1;
       const vx = Math.round(mouseX) + 0.5;
-      ctx.beginPath(); ctx.moveTo(vx, PAD_T); ctx.lineTo(vx, subTop + SUB_H); ctx.stroke();
-      if (mouseY >= PAD_T && mouseY <= PAD_T + mainH) {
-        const hy = Math.round(mouseY) + 0.5;
-        ctx.beginPath(); ctx.moveTo(PAD_L, hy); ctx.lineTo(W - PAD_R, hy); ctx.stroke();
-        ctx.setLineDash([]);
-        const hoverPrice = maxP - ((mouseY - PAD_T) / mainH) * (maxP - minP);
-        drawPill(ctx, hoverPrice.toFixed(2), W - PAD_R + 2, hy, '#1e293b', '#facc15', '#facc15', 'left', 6, 16);
-      }
+      ctx.beginPath(); ctx.moveTo(vx, PAD_T); ctx.lineTo(vx, PAD_T + mainH); ctx.stroke();
+      const hy = Math.round(mouseY) + 0.5;
+      ctx.beginPath(); ctx.moveTo(PAD_L, hy); ctx.lineTo(W - PAD_R, hy); ctx.stroke();
+      ctx.setLineDash([]);
+      const hoverPrice = maxP - ((mouseY - PAD_T) / mainH) * (maxP - minP);
+      drawPill(ctx, hoverPrice.toFixed(2), W - PAD_R + 2, hy, '#1e293b', '#facc15', '#facc15', 'left', 6, 16);
       const gIdxHover = Math.round(rightBarIdx - (rightAnchorX - mouseX) / stepX);
       const hoverTs = (gIdxHover >= 0 && gIdxHover < totalLen) ? getCandleAt(pack, gIdxHover).time : (gIdxHover < 0 ? getCandleAt(pack, 0).time + gIdxHover * barMsAxis : latest.time + (gIdxHover - (totalLen - 1)) * barMsAxis);
-      ctx.setLineDash([]);
       drawPill(ctx, formatBDTime(hoverTs, false), Math.max(28, Math.min(W - PAD_R - 28, vx)), H - 11, '#1e293b', '#facc15', '#facc15', 'center', 5, 14);
       ctx.restore();
     }
