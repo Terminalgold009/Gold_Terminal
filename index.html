@@ -1182,16 +1182,10 @@
     const reqTF = currentTF;
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     try {
-      // সবসময় 1m fallback সহ ডেটা আনবে যাতে 5m/15m/30m/1h এও খালি না থাকে
-      let url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=12000&count=12000&all=1`;
-      let r = await fetchWithTimeout(url, { cache: 'no-store' }, 20000);
+      const limitNum = reqTF === '1m' ? 3000 : 1500;
+      let url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=${limitNum}`;
+      let r = await fetchWithTimeout(url, { cache: 'no-store' }, 15000);
       let d = await r.json();
-
-      if ((!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) && reqTF !== '1m') {
-        url = `/api/mt4-candles?tf=1m&limit=12000&count=12000&all=1`;
-        r = await fetchWithTimeout(url, { cache: 'no-store' }, 20000);
-        d = await r.json();
-      }
 
       if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
         dot.className = 'dot err';
@@ -1211,27 +1205,12 @@
 
       if (!incoming.length) return;
 
-      let isNativeTF = true;
-      if (reqTF !== '1m' && incoming.length >= 2) {
-        const diffMs = Math.abs(incoming[1].time - incoming[0].time);
-        const expectedMs = TF_MS[reqTF] || 60000;
-        if (diffMs < expectedMs * 0.8) {
-          isNativeTF = false;
-        }
-      }
+      if (!candlesByTF[reqTF]) candlesByTF[reqTF] = new Map();
+      const tfMap = candlesByTF[reqTF];
+      incoming.forEach(c => tfMap.set(c.time, c));
 
-      if (isNativeTF && reqTF === '1m') {
-        candlesByTF['1m'] = new Map();
-        incoming.forEach(c => candlesByTF['1m'].set(c.time, c));
-        baseMT4Candles = Array.from(candlesByTF['1m'].values()).sort((a, b) => a.time - b.time);
-      } else if (isNativeTF) {
-        if (!candlesByTF[reqTF]) candlesByTF[reqTF] = new Map();
-        const tfMap = candlesByTF[reqTF];
-        incoming.forEach(c => tfMap.set(c.time, c));
-      } else {
-        candlesByTF['1m'] = new Map();
-        incoming.forEach(c => candlesByTF['1m'].set(c.time, c));
-        baseMT4Candles = Array.from(candlesByTF['1m'].values()).sort((a, b) => a.time - b.time);
+      if (reqTF === '1m') {
+        baseMT4Candles = Array.from(tfMap.values()).sort((a, b) => a.time - b.time);
       }
 
       mt4SymbolName = d.symbol || 'XAUUSD';
@@ -1239,6 +1218,7 @@
         applyTimeframeCandles();
       }
     } catch (e) {
+      console.error('loadKlines error:', e);
       dot.className = 'dot err';
       txt.textContent = 'MT4 Feed Error';
     } finally {
