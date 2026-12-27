@@ -584,6 +584,7 @@
       const d = await r.json();
       if (!d || !d.ok) { if (dot) dot.classList.add('err'); if (txt) txt.textContent = 'MT4 CD Off'; return; }
       clusterDeltaObjects = Array.isArray(d.objects) ? d.objects : [];
+      if (typeof d.srv_offset === 'number') window.cdServerOffsetSec = d.srv_offset;
       if (dot) dot.classList.remove('err');
       if (txt) txt.textContent = `MT4 CD (${clusterDeltaObjects.length})`;
       scheduleDraw();
@@ -1455,7 +1456,7 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // FP Markets MT4 Volume Profile / MarketProfile (M1 ONLY - Exact Mirror - FIXED)
+    // FP Markets MT4 MarketProfile / Volume Profile (M1 ONLY - Auto Timezone Sync)
     if (currentTF === '1m' && OPTS.clusterdelta && clusterDeltaObjects.length > 0) {
       ctx.save();
       const mqlColorToHex = (c) => {
@@ -1466,21 +1467,20 @@
       };
 
       const barMsAxis = TF_MS[currentTF] || 60000;
+      // MT4 সার্ভার টাইম -> UTC মিলিসেকেন্ডে রূপান্তর (সাধারণত +2 বা +3 ঘণ্টা বাদ যাবে)
+      const srvOffsetMs = (typeof window.cdServerOffsetSec === 'number' ? window.cdServerOffsetSec : 7200) * 1000;
 
       const timeToX = (tMs) => {
-        const idx = findExactCandleIndex(pack.baseList, pack.latest, tMs, barMsAxis);
+        const utcMs = tMs - srvOffsetMs;
+        const idx = findExactCandleIndex(pack.baseList, pack.latest, utcMs, barMsAxis);
         if (idx >= 0) return toXGlobal(idx);
         const firstT = pack.baseList.length ? pack.baseList[0].time : pack.latest.time;
-        if (tMs < firstT) {
-          const barsBack = (firstT - tMs) / barMsAxis;
-          return toXGlobal(0) - barsBack * stepX;
-        }
-        const barsFwd = (tMs - pack.latest.time) / barMsAxis;
-        return toXGlobal(totalLen - 1) + barsFwd * stepX;
+        if (utcMs < firstT) return toXGlobal(0) - ((firstT - utcMs) / barMsAxis) * stepX;
+        return toXGlobal(totalLen - 1) + ((utcMs - pack.latest.time) / barMsAxis) * stepX;
       };
 
       const pxPerDollar = mainH / Math.max(maxP - minP, 0.01);
-      const vpBarLineWidth = Math.max(1.0, Math.min(3.0, pxPerDollar * 0.08));
+      const vpBarLineWidth = Math.max(1.2, Math.min(3.5, pxPerDollar * 0.12));
 
       clusterDeltaObjects.forEach(obj => {
         const nm = String(obj.name || '');
@@ -1504,11 +1504,12 @@
         const x2 = t2Ms > t1Ms ? timeToX(t2Ms) : x1;
         const col = mqlColorToHex(obj.color);
 
+        // 1. POC / VAH / VAL লাইন
         if (nm.includes('VAL') || nm.includes('VAH') || nmLow.includes('poc') || t === 1) {
           const y = toY(p1);
-          ctx.globalAlpha = 0.90;
+          ctx.globalAlpha = 0.95;
           ctx.strokeStyle = nmLow.includes('poc') ? '#ff2222' : (col === 'rgb(0,0,0)' ? '#3b82f6' : col);
-          ctx.lineWidth = nmLow.includes('poc') ? 1.8 : 1.2;
+          ctx.lineWidth = nmLow.includes('poc') ? 2.0 : 1.2;
           ctx.setLineDash(nm.includes('VAL') || nm.includes('VAH') ? [4, 3] : []);
           ctx.beginPath();
           if (t2Ms > t1Ms) {
@@ -1521,27 +1522,25 @@
           ctx.stroke();
           ctx.setLineDash([]);
         }
-        else if (nm.startsWith('VPLine P') || (t === 2 && Math.abs(prTop - prBot) < 0.05)) {
+        // 2. Volume Profile Bars (Rectangle = 16)
+        else if (t === 16 && Math.abs(prTop - prBot) <= 2.5) {
+          if (t2Ms <= t1Ms) return;
+          const y1 = toY(prTop), y2 = toY(prBot);
+          ctx.globalAlpha = 0.72;
+          ctx.fillStyle = (col === 'rgb(0,0,0)') ? '#008b8b' : col;
+          ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.max(1.5, Math.abs(x2 - x1)), Math.max(1.5, Math.abs(y2 - y1)));
+        }
+        // 3. Volume Profile Lines (Trendline = 2)
+        else if (t === 2 && Math.abs(prTop - prBot) < 0.15) {
           if (t2Ms <= t1Ms) return;
           const y = toY(p1);
-          ctx.globalAlpha = 0.78;
-          ctx.strokeStyle = col === 'rgb(0,0,0)' ? '#008b8b' : col;
+          ctx.globalAlpha = 0.80;
+          ctx.strokeStyle = (col === 'rgb(0,0,0)') ? '#008b8b' : col;
           ctx.lineWidth = vpBarLineWidth;
           ctx.beginPath();
           ctx.moveTo(Math.min(x1, x2), y);
           ctx.lineTo(Math.max(x1, x2), y);
           ctx.stroke();
-        }
-        else if (t === 16 && Math.abs(prTop - prBot) <= 2.5) {
-          if (t2Ms <= t1Ms) return;
-          const y1 = toY(prTop);
-          const y2 = toY(prBot);
-          const leftX = Math.min(x1, x2);
-          const width = Math.max(1.5, Math.abs(x2 - x1));
-          const h = Math.max(1.5, Math.abs(y2 - y1));
-          ctx.globalAlpha = 0.65;
-          ctx.fillStyle = col;
-          ctx.fillRect(leftX, Math.min(y1, y2), width, h);
         }
       });
       ctx.restore();
