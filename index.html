@@ -1183,7 +1183,6 @@
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     try {
       const url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=12000&count=12000&all=1`;
-
       const r = await fetchWithTimeout(url, { cache: 'no-store' }, 15000);
       const d = await r.json();
       if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
@@ -1488,7 +1487,6 @@
       const srvOffMs = (typeof window.cdServerOffsetSec === 'number' ? window.cdServerOffsetSec : 7200) * 1000;
       const barMsCD = TF_MS[currentTF] || 60000;
 
-      // Helper to convert MT4 server unix seconds -> exact candle X position
       const cdTimeToX = (tSec) => {
         if (!tSec || tSec <= 0) return null;
         const utcMs = (tSec * 1000) - srvOffMs;
@@ -1497,7 +1495,6 @@
         return toXGlobal(gIdx);
       };
 
-      // Convert MT4 BGR integer color -> CSS rgb()
       const mt4ColorToRGB = (col) => {
         const c = Number(col) || 0;
         const r = c & 0xFF;
@@ -1523,7 +1520,6 @@
         const y2 = toY(p2);
         const colCss = mt4ColorToRGB(obj.color);
 
-        // Type 16 = OBJ_RECTANGLE (Volume Profile Histogram Bars)
         if (obj.type === 16) {
           const x1 = cdTimeToX(obj.time);
           const x2 = cdTimeToX(obj.time2);
@@ -1537,7 +1533,6 @@
           ctx.globalAlpha = isPoc ? 0.90 : 0.45;
           ctx.fillRect(left, top, width, height);
         }
-        // Type 2 = OBJ_TREND (POC / VAH / VAL / Profile Lines)
         else if (obj.type === 2) {
           const x1 = cdTimeToX(obj.time);
           const x2 = cdTimeToX(obj.time2);
@@ -1551,7 +1546,6 @@
           ctx.lineTo(x2, y2);
           ctx.stroke();
         }
-        // Type 1 = OBJ_HLINE (Full Horizontal Levels)
         else if (obj.type === 1) {
           ctx.strokeStyle = colCss;
           ctx.lineWidth = isPoc ? 1.5 : 1.0;
@@ -1910,4 +1904,4 @@
   window.addEventListener('resize', scheduleDraw);
 </script>
 </body>
-</html>'''
+</html>
