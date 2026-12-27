@@ -88,6 +88,23 @@ TF_MS = {
     "1h": 3_600_000,
 }
 
+# ================= OTL LOCAL BRIDGE STATE =================
+otl_push_lock = threading.Lock()
+LATEST_OTL_PUSH = {
+    "trades": None,
+    "snapshots": None,
+    "contracts": None,
+    "profiles": {},
+    "chart_data": {},
+    "updated_at": 0,
+}
+OTL_PUSH_MAX_AGE_SEC = 180  # 3 minutes freshness window
+
+def _otl_push_is_fresh() -> bool:
+    with otl_push_lock:
+        ts = LATEST_OTL_PUSH.get("updated_at", 0)
+    return ts > 0 and (time.time() - ts) <= OTL_PUSH_MAX_AGE_SEC
+
 # ================= CLUSTERDELTA LIVE BRIDGE STATE =================
 LATEST_CLUSTERDELTA = {
     "ok": False,
@@ -347,6 +364,28 @@ def _gap_is_valid(spot_price, cme_price) -> bool:
     if spot_price is None or cme_price is None:
         return False
     return abs(cme_price - spot_price) <= MAX_CME_GAP_ABS
+
+# ================= OTL LOCAL BRIDGE ENDPOINT =================
+@app.post("/api/otl-push")
+async def otl_push(request: Request):
+    try:
+        data = await request.json()
+        with otl_push_lock:
+            if "trades" in data and data["trades"] is not None:
+                LATEST_OTL_PUSH["trades"] = data["trades"]
+            if "snapshots" in data and data["snapshots"] is not None:
+                LATEST_OTL_PUSH["snapshots"] = data["snapshots"]
+            if "contracts" in data and data["contracts"] is not None:
+                LATEST_OTL_PUSH["contracts"] = data["contracts"]
+            if "profiles" in data and isinstance(data["profiles"], dict):
+                LATEST_OTL_PUSH["profiles"].update(data["profiles"])
+            if "chart_data" in data and isinstance(data["chart_data"], dict):
+                LATEST_OTL_PUSH["chart_data"].update(data["chart_data"])
+            LATEST_OTL_PUSH["updated_at"] = int(time.time())
+            t_count = len(_extract_list(LATEST_OTL_PUSH["trades"]))
+        return {"ok": True, "trades_count": t_count, "updated_at": LATEST_OTL_PUSH["updated_at"]}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
 
 # ================= CLUSTERDELTA MT4 BRIDGE ENDPOINTS =================
 @app.post("/api/clusterdelta-push")
@@ -703,8 +742,24 @@ def get_cme_gold():
         return {"ok": False, "error": str(e)}
 
 def _fetch_otl(path: str, timeout: int = 12):
+    # Check local bridge push cache first
+    if _otl_push_is_fresh():
+        with otl_push_lock:
+            if path.startswith("active-contracts") and LATEST_OTL_PUSH.get("contracts") is not None:
+                return {"ok": True, "data": LATEST_OTL_PUSH["contracts"], "source": "local_bridge"}
+            if path.startswith("snapshots") and LATEST_OTL_PUSH.get("snapshots") is not None:
+                return {"ok": True, "data": LATEST_OTL_PUSH["snapshots"], "source": "local_bridge"}
+            if path.startswith("profile/"):
+                contract = path.split("profile/", 1)[1].split("?", 1)[0]
+                if contract in LATEST_OTL_PUSH.get("profiles", {}):
+                    return {"ok": True, "data": LATEST_OTL_PUSH["profiles"][contract], "source": "local_bridge"}
+            if path.startswith("chart-data/"):
+                contract = path.split("chart-data/", 1)[1].split("?", 1)[0]
+                if contract in LATEST_OTL_PUSH.get("chart_data", {}):
+                    return {"ok": True, "data": LATEST_OTL_PUSH["chart_data"][contract], "source": "local_bridge"}
+
     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
-        return {"ok": False, "error": "OTL credentials set kora hoyni."}
+        return {"ok": False, "error": "OTL credentials ba local bridge data set kora hoyni."}
     url = f"https://live.otldata.com/api/options/{path}"
     try:
         r = otl_get(url, timeout=timeout)
@@ -718,8 +773,14 @@ def _fetch_otl(path: str, timeout: int = 12):
 
 @app.get("/api/otl-bubbles")
 def get_otl_bubbles():
+    if _otl_push_is_fresh():
+        with otl_push_lock:
+            pushed_trades = LATEST_OTL_PUSH.get("trades")
+        if pushed_trades is not None:
+            return {"ok": True, "trades": pushed_trades, "source": "local_bridge"}
+
     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
-        return {"ok": False, "error": "OTL_EMAIL/OTL_PASSWORD ba OTL_COOKIE set kora hoyni.", "trades": []}
+        return {"ok": False, "error": "OTL_EMAIL/OTL_PASSWORD, OTL_COOKIE ba local bridge set kora hoyni.", "trades": []}
     url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=200"
     try:
         r = otl_get(url, timeout=10)
@@ -2048,6 +2109,7 @@ def health():
             "price": auto_state.get("last_price"),
             "gate_status": auto_state.get("gate_status"),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
+            "otl_bridge_fresh": _otl_push_is_fresh(),
             "mt4_candles_ok": mt4_ok,
             "mt4_candles_counts": counts,
             "last_check": auto_state.get("last_check"),
@@ -2071,7 +2133,8 @@ def get_auto_gate():
             "enabled": auto_state.get("enabled"),
             "entry_mode": auto_state.get("entry_mode"),
             "tg_configured": bool(BOT_TOKEN and CHANNEL_ID),
-            "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE),
+            "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE or _otl_push_is_fresh()),
+            "otl_bridge_fresh": _otl_push_is_fresh(),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
             "mt4_candles_ok": mt4_ok,
             "mt4_candles_counts": counts,
