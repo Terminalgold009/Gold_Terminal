@@ -516,10 +516,29 @@ def read_quant_extra_csv(csv_path: str = QUANT_CSV_PATH):
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-# ================= THREAD-SAFE OTL SESSION =================
+# ================= THREAD-SAFE OTL SESSION (COOKIE PRIORITY + BROWSER HEADERS) =================
 otl_session = requests.Session()
 otl_login_lock = threading.Lock()
 otl_last_login_at = 0.0
+
+OTL_BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Origin": "https://live.otldata.com",
+    "Referer": "https://live.otldata.com/options/chart",
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-origin",
+}
+
+def _clean_cookie_header(raw_cookie: str) -> str:
+    c = (raw_cookie or "").strip().strip('"').strip("'")
+    if c.lower().startswith("cookie:"):
+        c = c[7:].strip()
+    if c and "=" not in c:
+        c = f"otl_sso={c}"
+    return c
 
 def otl_auto_login(force: bool = False) -> bool:
     global otl_last_login_at
@@ -540,7 +559,8 @@ def otl_auto_login(force: bool = False) -> bool:
                     "password": OTL_PASSWORD,
                 },
                 headers={
-                    "User-Agent": "Mozilla/5.0",
+                    "User-Agent": OTL_BROWSER_HEADERS["User-Agent"],
+                    "Origin": "https://my.otldata.com",
                     "Referer": "https://my.otldata.com/signin?next=https%3A%2F%2Flive.otldata.com%2F",
                 },
                 timeout=15,
@@ -565,31 +585,38 @@ def _is_otl_auth_failure(r: requests.Response) -> bool:
     return False
 
 def otl_get(url: str, timeout: int = 12):
-    headers = {
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "application/json",
-        "Referer": "https://live.otldata.com/options/chart",
-    }
-    with otl_login_lock:
-        cookies = dict(otl_session.cookies.get_dict())
+    headers = dict(OTL_BROWSER_HEADERS)
+    clean_env_cookie = _clean_cookie_header(OTL_COOKIE)
 
-    if "otl_sso" not in cookies:
+    # 1. Always prioritize OTL_COOKIE first (avoids 403 from Render auto-login)
+    if clean_env_cookie:
+        headers["Cookie"] = clean_env_cookie
+        r = requests.get(url, headers=headers, timeout=timeout)
+        if not _is_otl_auth_failure(r):
+            return r
+        # If env cookie expired/failed, fallback to auto-login if credentials exist
         if OTL_EMAIL and OTL_PASSWORD and otl_auto_login(force=True):
-            with otl_login_lock:
-                cookies = dict(otl_session.cookies.get_dict())
-        elif OTL_COOKIE:
-            headers["Cookie"] = OTL_COOKIE
-
-    r = requests.get(url, headers=headers, cookies=cookies if "Cookie" not in headers else None, timeout=timeout)
-    if _is_otl_auth_failure(r) and OTL_EMAIL and OTL_PASSWORD:
-        if otl_auto_login(force=True):
             headers.pop("Cookie", None)
             with otl_login_lock:
                 cookies = dict(otl_session.cookies.get_dict())
+            return requests.get(url, headers=headers, cookies=cookies, timeout=timeout)
+        return r
+
+    # 2. If no OTL_COOKIE is set, use session cookies / auto-login
+    with otl_login_lock:
+        cookies = dict(otl_session.cookies.get_dict())
+
+    if "otl_sso" not in cookies and OTL_EMAIL and OTL_PASSWORD:
+        if otl_auto_login(force=True):
+            with otl_login_lock:
+                cookies = dict(otl_session.cookies.get_dict())
+
+    r = requests.get(url, headers=headers, cookies=cookies, timeout=timeout)
+    if _is_otl_auth_failure(r) and OTL_EMAIL and OTL_PASSWORD:
+        if otl_auto_login(force=True):
+            with otl_login_lock:
+                cookies = dict(otl_session.cookies.get_dict())
             r = requests.get(url, headers=headers, cookies=cookies, timeout=timeout)
-        elif OTL_COOKIE:
-            headers["Cookie"] = OTL_COOKIE
-            r = requests.get(url, headers=headers, timeout=timeout)
     return r
 
 # ================= TELEGRAM =================
