@@ -1225,7 +1225,7 @@
     const reqTF = currentTF;
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     try {
-      const url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=12000&count=12000&all=1`;
+      const url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=10000`;
       const r = await fetchWithTimeout(url, { cache: 'no-store' }, 15000);
       const d = await r.json();
       if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
