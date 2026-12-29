@@ -258,7 +258,7 @@
       <button class="btn active-green" id="otlToggleBtn" onclick="toggleOpt('otl')">Splash: ON</button>
       <button class="btn" onclick="exportCSV()" title="Download loaded OTL flow trades as CSV">CSV ↓</button>
       <button class="btn" onclick="resetToLive()" title="Jump to latest live candle & auto scale">⌖ Live</button>
-      <button class="btn" onclick="loadOTL(); loadClusterDelta(); loadSnapshots(); loadContracts(); loadContractProfile(activeContract); loadKlines(true); loadCME(); updateSpotOffset(); loadQuantExtra();">↻</button>
+      <button class="btn" onclick="loadOTL(); loadClusterDelta(); loadSnapshots(); loadContracts(); loadContractProfile(getProfileSymbol()); loadKlines(true); loadCME(); updateSpotOffset(); loadQuantExtra();">↻</button>
       <button class="btn btn-green" onclick="toggleBot()">@GoldFXZbot</button>
     </div>
   </header>
@@ -332,7 +332,7 @@
         </div>
         <div class="qline"><span>Total / 0DTE GEX</span><b id="qGexVals">-- / --</b></div>
         <div class="qline"><span>Dealer Δ (All / 0DTE)</span><b id="qDeltaVals">-- / --</b></div>
-        <div class="qline"><span>Call / Put Wall (<span id="qWallContract">OG3Z6</span>)</span><b id="qWalls">-- / --</b></div>
+        <div class="qline"><span>Call / Put Wall (<span id="qWallContract">OGF7</span>)</span><b id="qWalls">-- / --</b></div>
       </div>
 
       <div class="qcard">
@@ -594,10 +594,10 @@
   }
 
   let dynamicFlip = 3613.50;
-  // Volume x Delta sub-panel removed (SUB_H = 0, GAP_H = 0)
   const PAD_L = 10, PAD_R = 78, PAD_T = 18, PAD_B = 26, SUB_H = 0, GAP_H = 0;
 
-  let currentTF = '5m', activeContract = 'OG3Z6', activeContractsList = [], latestSnapshot = null;
+  // DEFAULT "ALL" so every contract's bubbles show automatically
+  let currentTF = '5m', activeContract = 'ALL', activeContractsList = [], latestSnapshot = null;
   let callWallPrice = 3650.0, putWallPrice = 3600.0;
   let liveSpot = null, latestRawPrice = null, cmePrice = null;
   let baseMT4Candles = [], rawCandles = [], mt4SymbolName = 'XAUUSD';
@@ -613,6 +613,20 @@
 
   let lockedPlan = { buy: null, sell: null, cw: null, pw: null, basis: null };
   let autoTGEnabled = true, lastAutoSentKey = '', lastAutoSentTs = 0;
+
+  function getProfileSymbol() {
+    if (activeContract && activeContract !== 'ALL') return activeContract;
+    const ogf = activeContractsList.find(c => c.symbol === 'OGF7');
+    if (ogf) return ogf.symbol;
+    return activeContractsList.length ? activeContractsList[0].symbol : 'OGF7';
+  }
+
+  function tradeMatchesContract(t) {
+    if (!activeContract || activeContract === 'ALL') return true;
+    const sym = String(t.symbol || t.contract || t.contract_code || '').toUpperCase();
+    if (!sym || sym === 'GC') return true;
+    return sym.includes(activeContract.toUpperCase());
+  }
 
   let activeTrade = JSON.parse(localStorage.getItem('gold_active_trade') || 'null');
   function saveActiveTrade() {
@@ -867,11 +881,12 @@
   async function sendLockedPlanToTG(side, isAuto = false) {
     if (!lockedPlan.buy || !lockedPlan.sell) lockTradePlan(true);
     const p = side === 'BUY' ? lockedPlan.buy : lockedPlan.sell; if (!p) return;
+    const pSym = getProfileSymbol();
     document.getElementById('entry').value = `${p.entryLow.toFixed(1)} - ${p.entryHigh.toFixed(1)}`;
     document.getElementById('sl').value = p.sl.toFixed(1);
     document.getElementById('tp1').value = p.tp1.toFixed(1);
     document.getElementById('tp2').value = p.tp2.toFixed(1);
-    document.getElementById('note').value = isAuto ? `Auto-Triggered inside locked ${side} zone (${activeContract})` : `Locked ${side} setup (${activeContract})`;
+    document.getElementById('note').value = isAuto ? `Auto-Triggered inside locked ${side} zone (${pSym})` : `Locked ${side} setup (${pSym})`;
     await sendSig(side);
     activeTrade = { side, entryLow: p.entryLow, entryHigh: p.entryHigh, entryMid: (p.entryLow + p.entryHigh) / 2, sl: p.sl, tp1: p.tp1, tp2: p.tp2, tp1Hit: false };
     saveActiveTrade();
@@ -887,9 +902,10 @@
 
   function rebuildKeyLevels() {
     const s = latestSnapshot, spotP = liveSpot || (s ? futuresToSpot(Number(s.atm_price)) : 3600);
+    const wallSym = getProfileSymbol();
     const levels = [
-      { label: `Call Wall (${activeContract})`, short: 'CW', price: futuresToSpot(callWallPrice), futPrice: callWallPrice, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
-      { label: `Put Wall (${activeContract})`, short: 'PW', price: futuresToSpot(putWallPrice), futPrice: putWallPrice, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
+      { label: `Call Wall (${wallSym})`, short: 'CW', price: futuresToSpot(callWallPrice), futPrice: callWallPrice, cls: 'wall-ask', color: '#facc15', dash: [6, 4] },
+      { label: `Put Wall (${wallSym})`, short: 'PW', price: futuresToSpot(putWallPrice), futPrice: putWallPrice, cls: 'wall-bid', color: '#ff8c00', dash: [6, 4] },
       { label: 'Gamma Flip', short: 'FLIP', price: futuresToSpot(dynamicFlip), futPrice: dynamicFlip, cls: 'flip', color: '#f43f5e', dash: [] },
       { label: 'Spot Gold', short: 'SPOT', price: spotP, cls: 'spot', color: '#facc15', dash: [3, 3], isSpot: true }
     ];
@@ -1025,26 +1041,51 @@
     const bar = document.getElementById('contractBar');
     try {
       const r = await fetchWithTimeout('/api/otl-contracts', {}, 12000), res = await r.json();
-      if (!res.ok) { if (!activeContractsList.length) bar.innerHTML = `<span class="contract-label">CONTRACTS:</span><button class="ctab active" onclick="selectContract('${activeContract}')">${activeContract}</button>`; return; }
+      if (!res.ok) {
+        if (!activeContractsList.length) {
+          bar.innerHTML = `<span class="contract-label">CONTRACTS:</span><button class="ctab active" onclick="selectContract('ALL')">ALL</button>`;
+        }
+        return;
+      }
       const rawList = _extractListJS(res.data, ['contracts', 'active_contracts', 'data', 'results', 'items']);
       const normalized = rawList.map(c => typeof c === 'string' ? { symbol: c.replace(/[^a-zA-Z0-9_-]/g, ''), dte: '--', type: 'OPT', trades: 0, total_premium: 0 } : (c && typeof c === 'object' ? { symbol: String(c.symbol || c.contract || c.code || '').replace(/[^a-zA-Z0-9_-]/g, ''), dte: c.dte ?? '--', type: c.type || 'OPT', trades: c.trades ?? 0, total_premium: Number(c.total_premium || 0) } : null)).filter(x => x && x.symbol);
       if (!normalized.length) return;
       activeContractsList = normalized;
-      if (!activeContractsList.find(c => c.symbol === activeContract)) { activeContract = activeContractsList[0].symbol; document.getElementById('qWallContract').textContent = activeContract; }
-      renderContractBar(); loadContractProfile(activeContract);
+      if (activeContract !== 'ALL' && !activeContractsList.find(c => c.symbol === activeContract)) {
+        activeContract = 'ALL';
+      }
+      document.getElementById('qWallContract').textContent = getProfileSymbol();
+      renderContractBar();
+      loadContractProfile(getProfileSymbol());
     } catch (e) {} finally { contractsInFlight = false; }
   }
 
   function renderContractBar() {
     const bar = document.getElementById('contractBar');
+    const allBtn = `<button class="ctab ${activeContract === 'ALL' ? 'active' : ''}" onclick="selectContract('ALL')">ALL (${activeContractsList.length})</button>`;
     const btns = activeContractsList.map(c => `<button class="ctab ${c.symbol === activeContract ? 'active' : ''}" onclick="selectContract('${c.symbol}')">${c.symbol} (${c.dte}D)</button>`).join('');
-    const cur = activeContractsList.find(c => c.symbol === activeContract);
-    bar.innerHTML = `<span class="contract-label">CONTRACTS:</span>${btns}${cur ? `<span class="ctab-meta">${String(cur.type).toUpperCase()} · ${cur.trades} trades · ${fmtP(cur.total_premium)}</span>` : ''}`;
+    if (activeContract === 'ALL') {
+      const totTrades = activeContractsList.reduce((a, c) => a + (Number(c.trades) || 0), 0);
+      const totPrem = activeContractsList.reduce((a, c) => a + (Number(c.total_premium) || 0), 0);
+      bar.innerHTML = `<span class="contract-label">CONTRACTS:</span>${allBtn}${btns}<span class="ctab-meta">ALL · ${totTrades} trades · ${fmtP(totPrem)}</span>`;
+    } else {
+      const cur = activeContractsList.find(c => c.symbol === activeContract);
+      bar.innerHTML = `<span class="contract-label">CONTRACTS:</span>${allBtn}${btns}${cur ? `<span class="ctab-meta">${String(cur.type).toUpperCase()} · ${cur.trades} trades · ${fmtP(cur.total_premium)}</span>` : ''}`;
+    }
   }
-  function selectContract(sym) { activeContract = sym; document.getElementById('qWallContract').textContent = sym; renderContractBar(); loadContractProfile(sym); }
+
+  function selectContract(sym) {
+    activeContract = sym;
+    const pSym = getProfileSymbol();
+    document.getElementById('qWallContract').textContent = pSym;
+    renderContractBar();
+    loadContractProfile(pSym);
+    updateQuantAnalytics();
+    scheduleDraw();
+  }
 
   async function loadContractProfile(sym) {
-    if (profInFlight) return; profInFlight = true;
+    if (profInFlight || !sym) return; profInFlight = true;
     try {
       const r = await fetchWithTimeout(`/api/otl-profile/${encodeURIComponent(sym)}`, {}, 12000), res = await r.json();
       if (!res.ok || !res.data || !Array.isArray(res.data.strikes)) return;
@@ -1056,6 +1097,7 @@
         if (cVal > maxCall) { maxCall = cVal; cw = strike; } if (pVal > maxPut) { maxPut = pVal; pw = strike; }
       }
       callWallPrice = cw; putWallPrice = pw;
+      document.getElementById('qWallContract').textContent = sym;
       document.getElementById('qWalls').textContent = `CW $${futuresToSpot(cw).toFixed(0)} / PW $${futuresToSpot(pw).toFixed(0)}`;
       rebuildKeyLevels();
     } catch (e) {} finally { profInFlight = false; }
@@ -1136,11 +1178,12 @@
       document.getElementById('qRVol').textContent = `${fRV(calcRealizedVol(adj, Math.max(4, Math.round(15/barMin)), barMin))} / ${fRV(calcRealizedVol(adj, Math.max(4, Math.round(60/barMin)), barMin))} / ${fRV(calcRealizedVol(adj, Math.min(adj.length-2, Math.max(10, Math.round(1440/barMin))), barMin))}`;
     }
     let ntmBias = 'NEUTRAL', mom15 = 0, mom30 = 0, mom60 = 0, optCvd5 = 0;
-    if (rawTrades.length) {
+    const filteredTrades = rawTrades.filter(tradeMatchesContract);
+    if (filteredTrades.length) {
       const refPrice = cmePrice || (latestSnapshot ? Number(latestSnapshot.atm_price) : (liveSpot || 3600)), nowMs = Date.now();
       let ntmBull = 0, ntmBear = 0, callPrem = 0, putPrem = 0;
       const byCode = { LC: {}, SC: {}, LP: {}, SP: {} };
-      rawTrades.forEach(t => {
+      filteredTrades.forEach(t => {
         const prem = Number(t.premium) || 0, lots = Number(t.size) || 0, strike = parseFloat(t.strike || 0), cls = classify(t);
         const ts = parseOTLTs(t.timestamp), ageMin = isNaN(ts) ? 9999 : (nowMs - ts) / 60000;
         if (cls.code === 'LC' || cls.code === 'SC') callPrem += prem; else putPrem += prem;
@@ -1169,7 +1212,7 @@
     const planTxt = isShortGamma ? `Plan: Short Gamma — Fade CW ${cwTxt} | Buy dips PW ${pwTxt}` : (gexTxt === 'LONG GAMMA' ? `Plan: Long Gamma — Buy PW ${pwTxt} | Fade CW ${cwTxt}` : '');
     const gateBar = document.getElementById('gateBar'), gateTitle = document.getElementById('gateTitle'), gateDetail = document.getElementById('gateDetail');
     const momDir = (mom15 >= 0 && mom30 >= 0) ? 'BULL' : ((mom15 < 0 && mom30 < 0) ? 'BEAR' : 'MIXED');
-    if (!rawTrades.length || vwapPos === 'NEUTRAL') { gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: WAITING FOR DATA'; gateDetail.textContent = 'Waiting for live D-VWAP & OTL flow ticks...'; }
+    if (!filteredTrades.length || vwapPos === 'NEUTRAL') { gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: WAITING FOR DATA'; gateDetail.textContent = 'Waiting for live D-VWAP & OTL flow ticks...'; }
     else if (vwapPos === 'ABOVE' && ntmBias === 'BULL' && momDir === 'BULL') { gateBar.className = 'gate-bar bull mono'; gateTitle.textContent = 'GATE: BULLISH ALIGNED (BUY BIAS)'; gateDetail.textContent = `Spot ABOVE D-VWAP + NTM BULL · ${planTxt}`; }
     else if (vwapPos === 'BELOW' && ntmBias === 'BEAR' && momDir === 'BEAR') { gateBar.className = 'gate-bar bear mono'; gateTitle.textContent = 'GATE: BEARISH ALIGNED (SELL BIAS)'; gateDetail.textContent = `Spot BELOW D-VWAP + NTM BEAR · ${planTxt}`; }
     else { gateBar.className = 'gate-bar conflict mono'; gateTitle.textContent = 'GATE: NO ENTRY (CONFLICT)'; gateDetail.textContent = `Spot ${vwapPos} D-VWAP · Mom ${momDir} · NTM ${ntmBias}${planTxt ? ' · ' + planTxt : ''}`; }
@@ -1182,11 +1225,9 @@
     const reqTF = currentTF;
     const dot = document.getElementById('candleDot'), txt = document.getElementById('candleText');
     try {
-      const limitNum = reqTF === '1m' ? 3000 : 1500;
-      let url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=${limitNum}`;
-      let r = await fetchWithTimeout(url, { cache: 'no-store' }, 15000);
-      let d = await r.json();
-
+      const url = `/api/mt4-candles?tf=${encodeURIComponent(reqTF)}&limit=12000&count=12000&all=1`;
+      const r = await fetchWithTimeout(url, { cache: 'no-store' }, 15000);
+      const d = await r.json();
       if (!d || !d.ok || !Array.isArray(d.candles) || !d.candles.length) {
         dot.className = 'dot err';
         txt.textContent = 'Waiting MT4 Candles...';
@@ -1205,12 +1246,25 @@
 
       if (!incoming.length) return;
 
-      if (!candlesByTF[reqTF]) candlesByTF[reqTF] = new Map();
-      const tfMap = candlesByTF[reqTF];
-      incoming.forEach(c => tfMap.set(c.time, c));
+      let isNativeTF = true;
+      if (reqTF !== '1m' && incoming.length >= 2) {
+        const diffMs = Math.abs(incoming[1].time - incoming[0].time);
+        const expectedMs = TF_MS[reqTF] || 60000;
+        if (diffMs < expectedMs * 0.8) {
+          isNativeTF = false;
+        }
+      }
 
-      if (reqTF === '1m') {
-        baseMT4Candles = Array.from(tfMap.values()).sort((a, b) => a.time - b.time);
+      if (isNativeTF) {
+        if (!candlesByTF[reqTF]) candlesByTF[reqTF] = new Map();
+        const tfMap = candlesByTF[reqTF];
+        incoming.forEach(c => tfMap.set(c.time, c));
+        if (reqTF === '1m') {
+          baseMT4Candles = Array.from(tfMap.values()).sort((a, b) => a.time - b.time);
+        }
+      } else {
+        incoming.forEach(c => candlesByTF['1m'].set(c.time, c));
+        baseMT4Candles = Array.from(candlesByTF['1m'].values()).sort((a, b) => a.time - b.time);
       }
 
       mt4SymbolName = d.symbol || 'XAUUSD';
@@ -1218,7 +1272,6 @@
         applyTimeframeCandles();
       }
     } catch (e) {
-      console.error('loadKlines error:', e);
       dot.className = 'dot err';
       txt.textContent = 'MT4 Feed Error';
     } finally {
@@ -1327,11 +1380,12 @@
   function drawInstitutionalHUD(ctx, W, PAD_T) {
     if (!OPTS.hud) return;
     const boxW = 248, x = W - PAD_R - boxW - 10, y = PAD_T + 10;
+    const pSym = getProfileSymbol();
     const lines = [
       { t: 'INSTITUTIONAL QUANT COCKPIT', c: '#fbbf24', b: true },
       { t: `GEX: ${document.getElementById('gexPill').textContent} (${document.getElementById('qGexVals').textContent})`, c: '#e2e8f0' },
       { t: `Dealer Δ: ${document.getElementById('qDeltaVals').textContent}`, c: '#38bdf8' },
-      { t: `Walls (${activeContract}): ${document.getElementById('qWalls').textContent}`, c: '#fde047' },
+      { t: `Walls (${pSym}): ${document.getElementById('qWalls').textContent}`, c: '#fde047' },
       { t: `Gamma Flip: $${futuresToSpot(dynamicFlip).toFixed(2)}`, c: '#fb7185' },
       { t: `V-Flip: ${vannaFlipPrice !== null ? '$' + futuresToSpot(vannaFlipPrice).toFixed(1) : '--'} · V-Mag: $${futuresToSpot(vannaMagnetPrice).toFixed(0)}`, c: '#22d3ee' },
       { t: `Charm Pin: $${futuresToSpot(charmPinPrice).toFixed(0)}`, c: '#fb923c' },
@@ -1369,7 +1423,7 @@
     document.getElementById('statBuyVol').textContent = pack.totalBuy.toFixed(2);
     document.getElementById('statSellVol').textContent = pack.totalSell.toFixed(2);
 
-    const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H, subTop = PAD_T + mainH + GAP_H;
+    const plotW = W - PAD_L - PAD_R, mainH = H - PAD_T - PAD_B - SUB_H - GAP_H;
 
     barStep = Math.max(MIN_BAR_STEP, Math.min(MAX_BAR_STEP, barStep));
     const stepX = barStep;
@@ -1447,7 +1501,6 @@
     const rightLabels = [];
     ctx.save(); ctx.beginPath(); ctx.rect(PAD_L, PAD_T, plotW, mainH); ctx.clip();
 
-    // Daily Period Separator (New BD Day Vertical Dashed Line)
     if (candles.length > 1) {
       ctx.save();
       ctx.setLineDash([4, 4]);
@@ -1472,7 +1525,6 @@
       ctx.restore();
     }
 
-    // Exact MT4 ClusterDelta Volume Profile Mirror (Same-to-Same)
     if (OPTS.clusterdelta && Array.isArray(clusterDeltaObjects) && clusterDeltaObjects.length > 0) {
       const srvOffMs = (typeof window.cdServerOffsetSec === 'number' ? window.cdServerOffsetSec : 7200) * 1000;
       const barMsCD = TF_MS[currentTF] || 60000;
@@ -1665,6 +1717,7 @@
       const ff = document.getElementById('flowFilter').value;
       const bins = {};
       rawTrades.forEach(t => {
+        if (!tradeMatchesContract(t)) return;
         const prem = Number(t.premium) || 0, pr = futuresToSpot(getTradeFuturesPrice(t));
         if (prem < minPrem || isNaN(pr) || pr < minP - binSize || pr > maxP + binSize) return;
         const grp = classify(t).group; if (ff !== 'ALL' && grp !== ff) return;
@@ -1710,6 +1763,7 @@
       const matched = [];
       for (let i = 0; i < rawTrades.length; i++) {
         const t = rawTrades[i];
+        if (!tradeMatchesContract(t)) continue;
         const prem = Number(t.premium) || 0;
         if (prem < minPrem) continue;
         if (ff !== 'ALL' && classify(t).group !== ff) continue;
@@ -1860,8 +1914,9 @@
 
   function buildTelegramCaption(side) {
     const now = Date.now(), spot = document.getElementById('kpiSpot').textContent, cme = document.getElementById('kpiCme').textContent;
+    const pSym = getProfileSymbol();
     const entry = document.getElementById('entry').value.trim(), sl = document.getElementById('sl').value.trim(), tp1 = document.getElementById('tp1').value.trim(), tp2 = document.getElementById('tp2').value.trim(), note = document.getElementById('note').value.trim();
-    let lines = [`📊 XAU/USD ${currentTF.toUpperCase()} — ${side==='UPDATE'?'MARKET UPDATE':side+' SIGNAL'}`, `━━━━━━━━━━━━━━━━━━`, `• Spot: ${spot} | CME: ${cme}`, `• Basis Used: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, `• Gamma Flip (Spot): $${futuresToSpot(dynamicFlip).toFixed(2)}`, `• Walls (${activeContract}): ${document.getElementById('qWalls').textContent}`, `• ${document.getElementById('gateTitle').textContent}`];
+    let lines = [`📊 XAU/USD ${currentTF.toUpperCase()} — ${side==='UPDATE'?'MARKET UPDATE':side+' SIGNAL'}`, `━━━━━━━━━━━━━━━━━━`, `• Spot: ${spot} | CME: ${cme}`, `• Basis Used: ${getEffectiveBasis()>=0?'+':''}$${getEffectiveBasis().toFixed(2)}`, `• Gamma Flip (Spot): $${futuresToSpot(dynamicFlip).toFixed(2)}`, `• Walls (${pSym}): ${document.getElementById('qWalls').textContent}`, `• ${document.getElementById('gateTitle').textContent}`];
     if (side !== 'UPDATE') { lines.push(`━━━━━━━━━━━━━━━━━━`); if (entry) lines.push(`🎯 Entry: ${entry}`); if (sl) lines.push(`🛑 SL: ${sl}`); if (tp1) lines.push(`✅ TP1: ${tp1}`); if (tp2) lines.push(`✅ TP2: ${tp2}`); }
     if (note) lines.push(`📝 Note: ${note}`);
     lines.push(`⏰ BD: ${formatBDTime(now, true)} | MT4: ${formatMT4Time(now, true)}`);
@@ -1873,7 +1928,7 @@
     let chartImage = null; try { chartImage = document.getElementById('chartCanvas').toDataURL('image/png'); } catch (e) { st.textContent = '❌ Chart error: ' + e.message; return; }
     const detailsText = buildTelegramCaption(side);
     try {
-      const r = await fetchWithTimeout('/api/send-signal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ side, entry: document.getElementById('entry').value.trim(), sl: document.getElementById('sl').value.trim(), tp1: document.getElementById('tp1').value.trim(), tp2: document.getElementById('tp2').value.trim(), note: detailsText, caption: detailsText, chart_image: chartImage, timeframe: currentTF, contract: activeContract }) }, 20000);
+      const r = await fetchWithTimeout('/api/send-signal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ side, entry: document.getElementById('entry').value.trim(), sl: document.getElementById('sl').value.trim(), tp1: document.getElementById('tp1').value.trim(), tp2: document.getElementById('tp2').value.trim(), note: detailsText, caption: detailsText, chart_image: chartImage, timeframe: currentTF, contract: getProfileSymbol() }) }, 20000);
       const d = await r.json(); st.textContent = d.ok ? '✅ Chart ছবি ও ডিটেইলস @GoldFXZbot-এ পাঠানো হয়েছে!' : '❌ ' + (d.error || d.description);
     } catch (e) { st.textContent = '❌ Network error: ' + e.message; }
   }
@@ -1889,7 +1944,7 @@
   setInterval(loadSnapshots, 15000);
   setInterval(loadQuantExtra, 12000);
   setInterval(() => { if (!activeContractsList.length) loadContracts(); }, 30000);
-  setInterval(() => loadContractProfile(activeContract), 30000);
+  setInterval(() => loadContractProfile(getProfileSymbol()), 30000);
   setInterval(loadCME, 60000);
   window.addEventListener('resize', scheduleDraw);
 </script>
