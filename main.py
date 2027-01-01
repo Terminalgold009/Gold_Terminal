@@ -23,13 +23,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ================= ENVIRONMENT VARIABLES (SAME NAMES) =================
+# ================= ENVIRONMENT VARIABLES =================
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 OTL_COOKIE = os.getenv("OTL_COOKIE", "")
 OTL_EMAIL = os.getenv("OTL_EMAIL", "")
 OTL_PASSWORD = os.getenv("OTL_PASSWORD", "")
+
+# Local Bridge mode: Set to "true" to prevent Render datacenter IP from hitting OTL directly
+OTL_LOCAL_BRIDGE_ONLY = os.getenv("OTL_LOCAL_BRIDGE_ONLY", "true").lower() == "true"
 
 # Optional CSV feed for Vanna/Charm/Term Structure/Model Probabilities
 QUANT_CSV_PATH = os.getenv("QUANT_CSV_PATH", "data file.csv")
@@ -41,48 +44,48 @@ WHALE_ENABLED = os.getenv("WHALE_ALERT_ENABLED", "true").lower() == "true"
 WHALE_MIN_PREMIUM = float(os.getenv("WHALE_MIN_PREMIUM", "200000"))
 
 AUTO_ENABLED = os.getenv("AUTO_SIGNAL_ENABLED", "true").lower() == "true"
-CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))            # seconds
-COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))              # 15 min after TP2/BE
-SL_COOLDOWN_SECONDS = int(os.getenv("AUTO_SL_COOLDOWN", "1800"))       # 30 min after SL
-ZONE_COOLDOWN_SECONDS = int(os.getenv("AUTO_ZONE_COOLDOWN", "3600"))   # 60 min per zone/bucket
+CHECK_INTERVAL = int(os.getenv("AUTO_CHECK_INTERVAL", "3"))
+COOLDOWN_SECONDS = int(os.getenv("AUTO_COOLDOWN", "900"))
+SL_COOLDOWN_SECONDS = int(os.getenv("AUTO_SL_COOLDOWN", "1800"))
+ZONE_COOLDOWN_SECONDS = int(os.getenv("AUTO_ZONE_COOLDOWN", "3600"))
 
 # Entry & Risk Config
-AUTO_ENTRY_MODE = os.getenv("AUTO_ENTRY_MODE", "PULLBACK").upper()     # "PULLBACK" or "MARKET"
-ENTRY_ZONE_WIDTH = float(os.getenv("ENTRY_ZONE_WIDTH", "3.00"))        # $3.00 wide zone
-PULLBACK_OFFSET = float(os.getenv("PULLBACK_OFFSET", "1.00"))          # min pullback from live price
+AUTO_ENTRY_MODE = os.getenv("AUTO_ENTRY_MODE", "PULLBACK").upper()
+ENTRY_ZONE_WIDTH = float(os.getenv("ENTRY_ZONE_WIDTH", "3.00"))
+PULLBACK_OFFSET = float(os.getenv("PULLBACK_OFFSET", "1.00"))
 MAX_PENDING_DISTANCE = float(os.getenv("MAX_PENDING_DISTANCE", "6.00"))
-PENDING_EXPIRY_SECONDS = int(os.getenv("PENDING_EXPIRY_SECONDS", "2700"))  # 45 min
+PENDING_EXPIRY_SECONDS = int(os.getenv("PENDING_EXPIRY_SECONDS", "2700"))
 
-ZONE_TOLERANCE = float(os.getenv("ZONE_TOLERANCE", "5.00"))            # tuned: ±$5.00 around live zone
-SL_POINTS = float(os.getenv("SL_POINTS", "7.00"))                      # -$7.00 from midpoint
-TP1_POINTS = float(os.getenv("TP1_POINTS", "10.00"))                   # +$10.00 from midpoint
-TP2_POINTS = float(os.getenv("TP2_POINTS", "20.00"))                   # +$20.00 from midpoint
-BE_TRIGGER = float(os.getenv("BE_TRIGGER", "5.00"))                    # +$5.00 moves SL to BE
-BE_LOCK_OFFSET = float(os.getenv("BE_LOCK_OFFSET", "0.30"))            # +$0.30 spread cushion at BE
+ZONE_TOLERANCE = float(os.getenv("ZONE_TOLERANCE", "5.00"))
+SL_POINTS = float(os.getenv("SL_POINTS", "7.00"))
+TP1_POINTS = float(os.getenv("TP1_POINTS", "10.00"))
+TP2_POINTS = float(os.getenv("TP2_POINTS", "20.00"))
+BE_TRIGGER = float(os.getenv("BE_TRIGGER", "5.00"))
+BE_LOCK_OFFSET = float(os.getenv("BE_LOCK_OFFSET", "0.30"))
 
 # Institutional Flow & Confluence Filter Config
-FLOW_WINDOW_MINUTES = int(os.getenv("FLOW_WINDOW_MINUTES", "60"))      # recent OTL window
-FLOW_RATIO_MIN = float(os.getenv("FLOW_RATIO_MIN", "1.45"))            # tuned: filters weak 1.1-1.2:1 without deadlock
-MIN_FLOW_TRADES = int(os.getenv("MIN_FLOW_TRADES", "2"))               # tuned: min recent trades
-MIN_SIDE_PREMIUM = float(os.getenv("MIN_SIDE_PREMIUM", "150000"))      # min dominant side $
-NTM_RANGE = float(os.getenv("NTM_RANGE", "60.0"))                      # ±$60 around reference strike
-NTM_CONFIRM_RATIO = float(os.getenv("NTM_CONFIRM_RATIO", "1.20"))      # prevent opposing NTM flow
+FLOW_WINDOW_MINUTES = int(os.getenv("FLOW_WINDOW_MINUTES", "60"))
+FLOW_RATIO_MIN = float(os.getenv("FLOW_RATIO_MIN", "1.45"))
+MIN_FLOW_TRADES = int(os.getenv("MIN_FLOW_TRADES", "2"))
+MIN_SIDE_PREMIUM = float(os.getenv("MIN_SIDE_PREMIUM", "150000"))
+NTM_RANGE = float(os.getenv("NTM_RANGE", "60.0"))
+NTM_CONFIRM_RATIO = float(os.getenv("NTM_CONFIRM_RATIO", "1.20"))
 
-ZONE_LOOKBACK_HOURS = int(os.getenv("ZONE_LOOKBACK_HOURS", "4"))       # splash cluster window
-ZONE_BIN_SIZE = float(os.getenv("ZONE_BIN_SIZE", "2.5"))               # matches chart Zone: $2.5
+ZONE_LOOKBACK_HOURS = int(os.getenv("ZONE_LOOKBACK_HOURS", "4"))
+ZONE_BIN_SIZE = float(os.getenv("ZONE_BIN_SIZE", "2.5"))
 SPLASH_ZONE_MIN_NET = float(os.getenv("SPLASH_ZONE_MIN_NET", "120000"))
-OPP_ZONE_BLOCK_DIST = float(os.getenv("OPP_ZONE_BLOCK_DIST", "4.50"))  # block BUY below SELL ZONE
+OPP_ZONE_BLOCK_DIST = float(os.getenv("OPP_ZONE_BLOCK_DIST", "4.50"))
 
 REQUIRE_TREND_FILTER = os.getenv("REQUIRE_TREND_FILTER", "true").lower() == "true"
-MOM_BLOCK_15M = float(os.getenv("MOM_BLOCK_15M", "2.50"))              # block opposing 15m impulse
-MOM_BLOCK_30M = float(os.getenv("MOM_BLOCK_30M", "4.00"))              # block opposing 30m impulse
+MOM_BLOCK_15M = float(os.getenv("MOM_BLOCK_15M", "2.50"))
+MOM_BLOCK_30M = float(os.getenv("MOM_BLOCK_30M", "4.00"))
 
 # Price Feed & Anti-Spike Guards
 MAX_CME_GAP_ABS = float(os.getenv("MAX_CME_GAP_ABS", "120.0"))
-MAX_CME_STALE_SEC = int(os.getenv("MAX_CME_STALE_SEC", "2400"))        # 40 min GC=F delay tolerance
-MAX_FALLBACK_DIFF = float(os.getenv("MAX_FALLBACK_DIFF", "3.0"))       # PAXG vs XAU guard
+MAX_CME_STALE_SEC = int(os.getenv("MAX_CME_STALE_SEC", "2400"))
+MAX_FALLBACK_DIFF = float(os.getenv("MAX_FALLBACK_DIFF", "3.0"))
 MAX_SINGLE_TICK_JUMP = float(os.getenv("MAX_SINGLE_TICK_JUMP", "12.0"))
-CONFIRM_TICKS = int(os.getenv("CONFIRM_TICKS", "2"))                   # 2 consecutive ticks (~6s)
+CONFIRM_TICKS = int(os.getenv("CONFIRM_TICKS", "2"))
 
 STATE_FILE = "auto_state.json"
 MT4_HISTORY_FILE = "mt4_candles_history.json"
@@ -103,14 +106,14 @@ TF_MS = {
 otl_push_lock = threading.Lock()
 LATEST_OTL_PUSH = {
     "trades": None,
-    "trades_map": {},  # {trade_id: trade_dict} for permanent history
+    "trades_map": {},
     "snapshots": None,
     "contracts": None,
     "profiles": {},
     "chart_data": {},
     "updated_at": 0,
 }
-OTL_PUSH_MAX_AGE_SEC = 180  # 3 minutes freshness window
+OTL_PUSH_MAX_AGE_SEC = 180
 _last_otl_disk_save = 0.0
 
 def _otl_push_is_fresh() -> bool:
@@ -190,7 +193,7 @@ def _merge_otl_trades(raw_trades) -> int:
     _save_otl_trades_history(force=False)
     return count
 
-# ================= CLUSTERDELTA LIVE BRIDGE STATE =================
+# ================= CLUSTERDELTA MT4 BRIDGE STATE =================
 LATEST_CLUSTERDELTA = {
     "ok": False,
     "symbol": "XAUUSD",
@@ -204,9 +207,9 @@ LATEST_CLUSTERDELTA = {
     "updated_at": 0,
 }
 
-# ================= MT4 LIVE CANDLES BRIDGE STATE (PER-TF HISTORY) =================
+# ================= MT4 LIVE CANDLES BRIDGE STATE =================
 mt4_candles_lock = threading.Lock()
-MT4_CANDLES_BY_TF = {tf: {} for tf in TF_MS}  # { "1m": {time_ms: candle_dict}, ... }
+MT4_CANDLES_BY_TF = {tf: {} for tf in TF_MS}
 MT4_META = {
     "ok": False,
     "symbol": "XAUUSD",
@@ -455,6 +458,8 @@ def _gap_is_valid(spot_price, cme_price) -> bool:
 async def otl_push(request: Request):
     try:
         data = await request.json()
+        if not isinstance(data, dict):
+            return {"ok": False, "error": "Payload must be a JSON object"}
         t_count = 0
         if "trades" in data and data["trades"] is not None:
             t_count = _merge_otl_trades(data["trades"])
@@ -470,7 +475,8 @@ async def otl_push(request: Request):
             LATEST_OTL_PUSH["updated_at"] = int(time.time())
             if t_count == 0:
                 t_count = len(LATEST_OTL_PUSH["trades_map"])
-        return {"ok": True, "trades_count": t_count, "updated_at": LATEST_OTL_PUSH["updated_at"]}
+            upd = LATEST_OTL_PUSH["updated_at"]
+        return {"ok": True, "trades_count": t_count, "updated_at": upd}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
@@ -524,7 +530,6 @@ async def mt4_candles_push(request: Request):
 
         with mt4_candles_lock:
             _merge_candles_into_tf(detected_tf, parsed)
-            # If M1 candles arrive, auto-update all higher timeframes (5m, 15m, 30m, 1h)
             if detected_tf == "1m":
                 m1_all = sorted(MT4_CANDLES_BY_TF["1m"].values(), key=lambda x: x["time"])
                 for htf in ("5m", "15m", "30m", "1h"):
@@ -568,7 +573,7 @@ async def get_mt4_candles(
         "updated_at": updated_at,
     }
 
-# ================= QUANT EXTRA CSV READER (VANNA / CHARM / TS / PROB) =================
+# ================= QUANT EXTRA CSV READER =================
 _quant_csv_cache = {"mtime": 0.0, "data": None}
 _quant_csv_lock = threading.Lock()
 
@@ -642,7 +647,7 @@ def read_quant_extra_csv(csv_path: str = QUANT_CSV_PATH):
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-# ================= THREAD-SAFE OTL SESSION (COOKIE PRIORITY + BROWSER HEADERS) =================
+# ================= OTL SESSION (USED ONLY WHEN LOCAL BRIDGE IS OFF) =================
 otl_session = requests.Session()
 otl_login_lock = threading.Lock()
 otl_last_login_at = 0.0
@@ -668,7 +673,7 @@ def _clean_cookie_header(raw_cookie: str) -> str:
 
 def otl_auto_login(force: bool = False) -> bool:
     global otl_last_login_at
-    if not OTL_EMAIL or not OTL_PASSWORD:
+    if OTL_LOCAL_BRIDGE_ONLY or not OTL_EMAIL or not OTL_PASSWORD:
         return False
     with otl_login_lock:
         has_cookie = "otl_sso" in otl_session.cookies.get_dict()
@@ -694,12 +699,9 @@ def otl_auto_login(force: bool = False) -> bool:
             )
             if "otl_sso" in otl_session.cookies.get_dict():
                 otl_last_login_at = time.time()
-                print("OTL auto-login success!")
                 return True
-            print("OTL auto-login failed: status", r.status_code)
             return False
-        except Exception as e:
-            print("OTL auto-login error:", e)
+        except Exception:
             return False
 
 def _is_otl_auth_failure(r: requests.Response) -> bool:
@@ -713,32 +715,28 @@ def _is_otl_auth_failure(r: requests.Response) -> bool:
 def otl_get(url: str, timeout: int = 12):
     headers = dict(OTL_BROWSER_HEADERS)
     clean_env_cookie = _clean_cookie_header(OTL_COOKIE)
-
-    # 1. Always prioritize OTL_COOKIE first (avoids 403 from Render auto-login)
     if clean_env_cookie:
         headers["Cookie"] = clean_env_cookie
         r = requests.get(url, headers=headers, timeout=timeout)
         if not _is_otl_auth_failure(r):
             return r
-        # If env cookie expired/failed, fallback to auto-login if credentials exist
-        if OTL_EMAIL and OTL_PASSWORD and otl_auto_login(force=True):
+        if not OTL_LOCAL_BRIDGE_ONLY and OTL_EMAIL and OTL_PASSWORD and otl_auto_login(force=True):
             headers.pop("Cookie", None)
             with otl_login_lock:
                 cookies = dict(otl_session.cookies.get_dict())
             return requests.get(url, headers=headers, cookies=cookies, timeout=timeout)
         return r
 
-    # 2. If no OTL_COOKIE is set, use session cookies / auto-login
     with otl_login_lock:
         cookies = dict(otl_session.cookies.get_dict())
 
-    if "otl_sso" not in cookies and OTL_EMAIL and OTL_PASSWORD:
+    if "otl_sso" not in cookies and not OTL_LOCAL_BRIDGE_ONLY and OTL_EMAIL and OTL_PASSWORD:
         if otl_auto_login(force=True):
             with otl_login_lock:
                 cookies = dict(otl_session.cookies.get_dict())
 
     r = requests.get(url, headers=headers, cookies=cookies, timeout=timeout)
-    if _is_otl_auth_failure(r) and OTL_EMAIL and OTL_PASSWORD:
+    if _is_otl_auth_failure(r) and not OTL_LOCAL_BRIDGE_ONLY and OTL_EMAIL and OTL_PASSWORD:
         if otl_auto_login(force=True):
             with otl_login_lock:
                 cookies = dict(otl_session.cookies.get_dict())
@@ -769,10 +767,9 @@ def send_telegram_message(text: str):
         except Exception:
             return {"ok": False, "error": f"Telegram HTTP {r.status_code}"}
     except Exception as e:
-        print("Telegram send error:", e)
         return {"ok": False, "error": str(e)}
 
-# ================= MARKET DATA ENDPOINTS (CACHED) =================
+# ================= MARKET DATA ENDPOINTS =================
 _gold_cache = {"price": None, "source": "", "ts": 0.0, "error": ""}
 _gold_cache_lock = threading.Lock()
 GOLD_CACHE_TTL = 2.0
@@ -829,21 +826,24 @@ def get_cme_gold():
         return {"ok": False, "error": str(e)}
 
 def _fetch_otl(path: str, timeout: int = 12):
-    # Check local bridge push cache first
-    if _otl_push_is_fresh():
-        with otl_push_lock:
-            if path.startswith("active-contracts") and LATEST_OTL_PUSH.get("contracts") is not None:
-                return {"ok": True, "data": LATEST_OTL_PUSH["contracts"], "source": "local_bridge"}
-            if path.startswith("snapshots") and LATEST_OTL_PUSH.get("snapshots") is not None:
-                return {"ok": True, "data": LATEST_OTL_PUSH["snapshots"], "source": "local_bridge"}
-            if path.startswith("profile/"):
-                contract = path.split("profile/", 1)[1].split("?", 1)[0]
-                if contract in LATEST_OTL_PUSH.get("profiles", {}):
-                    return {"ok": True, "data": LATEST_OTL_PUSH["profiles"][contract], "source": "local_bridge"}
-            if path.startswith("chart-data/"):
-                contract = path.split("chart-data/", 1)[1].split("?", 1)[0]
-                if contract in LATEST_OTL_PUSH.get("chart_data", {}):
-                    return {"ok": True, "data": LATEST_OTL_PUSH["chart_data"][contract], "source": "local_bridge"}
+    # 1. Always check local bridge push cache first
+    with otl_push_lock:
+        if path.startswith("active-contracts") and LATEST_OTL_PUSH.get("contracts") is not None:
+            return {"ok": True, "data": LATEST_OTL_PUSH["contracts"], "source": "local_bridge"}
+        if path.startswith("snapshots") and LATEST_OTL_PUSH.get("snapshots") is not None:
+            return {"ok": True, "data": LATEST_OTL_PUSH["snapshots"], "source": "local_bridge"}
+        if path.startswith("profile/"):
+            contract = path.split("profile/", 1)[1].split("?", 1)[0]
+            if contract in LATEST_OTL_PUSH.get("profiles", {}):
+                return {"ok": True, "data": LATEST_OTL_PUSH["profiles"][contract], "source": "local_bridge"}
+        if path.startswith("chart-data/"):
+            contract = path.split("chart-data/", 1)[1].split("?", 1)[0]
+            if contract in LATEST_OTL_PUSH.get("chart_data", {}):
+                return {"ok": True, "data": LATEST_OTL_PUSH["chart_data"][contract], "source": "local_bridge"}
+
+    # 2. Prevent Render datacenter IP from calling OTL when local bridge mode is enabled
+    if OTL_LOCAL_BRIDGE_ONLY:
+        return {"ok": False, "error": "Waiting for local bridge push (/api/otl-push)"}
 
     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
         return {"ok": False, "error": "OTL credentials ba local bridge data set kora hoyni."}
@@ -851,7 +851,7 @@ def _fetch_otl(path: str, timeout: int = 12):
     try:
         r = otl_get(url, timeout=timeout)
         if _is_otl_auth_failure(r):
-            return {"ok": False, "error": f"OTL auth/login failed (HTTP {r.status_code}). Email/Password/Cookie check korun."}
+            return {"ok": False, "error": f"OTL auth/login failed (HTTP {r.status_code})."}
         if r.status_code != 200:
             return {"ok": False, "error": f"OTL HTTP {r.status_code}"}
         return {"ok": True, "data": r.json()}
@@ -865,11 +865,15 @@ def get_otl_bubbles():
         history_trades = list(LATEST_OTL_PUSH["trades"] or [])
     if _otl_push_is_fresh() and has_history:
         return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "local_bridge_history"}
+    if OTL_LOCAL_BRIDGE_ONLY:
+        if has_history:
+            return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "saved_history"}
+        return {"ok": False, "error": "Waiting for local bridge OTL trades push", "trades": []}
 
     if not (OTL_EMAIL and OTL_PASSWORD) and not OTL_COOKIE:
         if has_history:
             return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "saved_history"}
-        return {"ok": False, "error": "OTL_EMAIL/OTL_PASSWORD, OTL_COOKIE ba local bridge set kora hoyni.", "trades": []}
+        return {"ok": False, "error": "OTL credentials ba local bridge set kora hoyni.", "trades": []}
 
     url = f"https://live.otldata.com/api/options/big-trades?min_premium={OTL_MIN_PREMIUM}&limit=2000"
     try:
@@ -877,7 +881,7 @@ def get_otl_bubbles():
         if _is_otl_auth_failure(r):
             if has_history:
                 return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "saved_history"}
-            return {"ok": False, "error": f"OTL auth/login failed (HTTP {r.status_code}). Email/Password/Cookie check korun.", "trades": []}
+            return {"ok": False, "error": f"OTL auth/login failed (HTTP {r.status_code}).", "trades": []}
         if r.status_code != 200:
             if has_history:
                 return {"ok": True, "trades": history_trades, "count": len(history_trades), "source": "saved_history"}
@@ -2211,6 +2215,7 @@ def health():
             "price": auto_state.get("last_price"),
             "gate_status": auto_state.get("gate_status"),
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
+            "otl_bridge_only": OTL_LOCAL_BRIDGE_ONLY,
             "otl_bridge_fresh": _otl_push_is_fresh(),
             "otl_trades_history": otl_history_count,
             "mt4_candles_ok": mt4_ok,
@@ -2239,6 +2244,7 @@ def get_auto_gate():
             "entry_mode": auto_state.get("entry_mode"),
             "tg_configured": bool(BOT_TOKEN and CHANNEL_ID),
             "otl_configured": bool((OTL_EMAIL and OTL_PASSWORD) or OTL_COOKIE or _otl_push_is_fresh() or otl_history_count > 0),
+            "otl_bridge_only": OTL_LOCAL_BRIDGE_ONLY,
             "otl_bridge_fresh": _otl_push_is_fresh(),
             "otl_trades_history": otl_history_count,
             "clusterdelta_ok": bool(LATEST_CLUSTERDELTA.get("ok")),
