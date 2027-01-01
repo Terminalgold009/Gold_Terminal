@@ -51,7 +51,7 @@
   .container { padding: 10px 14px 18px; max-width: 1920px; margin: 0 auto; }
 
   .manual-levels-bar {
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px;
     background: #080d18; border: 1px solid #162032; border-radius: 7px; padding: 5px 10px;
   }
   .manual-label { font-size: 9.5px; font-weight: 800; color: #fbbf24; letter-spacing: 0.5px; }
@@ -102,7 +102,7 @@
 
   .plan-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; margin: -4px 0 8px; }
 
-  .quant-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .quant-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
   @media (max-width: 1200px) { .quant-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 720px) { .quant-row { grid-template-columns: 1fr; } }
   .qcard { background: #090f1c; border: 1px solid #162032; border-radius: 8px; padding: 8px 11px; }
@@ -246,6 +246,52 @@
   </header>
 
   <div class="container">
+    <!-- CHART PANEL (MOVED RIGHT UNDER HEADER) -->
+    <div class="panel">
+      <div class="chart-toolbar">
+        <div class="tf-group mono" id="tfButtons">
+          <button class="tf-btn" data-tf="1m" onclick="setTF('1m')">1M</button>
+          <button class="tf-btn active" data-tf="5m" onclick="setTF('5m')">5M</button>
+          <button class="tf-btn" data-tf="15m" onclick="setTF('15m')">15M</button>
+          <button class="tf-btn" data-tf="30m" onclick="setTF('30m')">30M</button>
+          <button class="tf-btn" data-tf="1h" onclick="setTF('1h')">1H</button>
+        </div>
+        <div class="controls mono">
+          <select id="vpScope" onchange="scheduleDraw();" title="Volume Profile candle range">
+            <option value="sessions" selected>VP: Sessions (Asia/LDN/NY)</option>
+            <option value="visible">VP: Visible</option>
+            <option value="day">VP: BD-Day</option>
+          </select>
+          <select id="vpType" onchange="scheduleDraw();" title="Profile mode">
+            <option value="volume" selected>Volume Profile</option>
+            <option value="delta">Delta Profile</option>
+            <option value="askbid">Ask/Bid Profile</option>
+          </select>
+          <select id="vpRows" onchange="scheduleDraw();" title="Profile row resolution">
+            <option value="40">Rows: 40</option>
+            <option value="70" selected>Rows: 70</option>
+            <option value="110">Rows: 110</option>
+          </select>
+        </div>
+      </div>
+      <div class="legend mono">
+        <span><span class="leg-dot" style="background:#38bdf8"></span><span style="color:#38bdf8">ASIA (06-14)</span></span>
+        <span><span class="leg-dot" style="background:#facc15"></span><span style="color:#facc15">LDN (14-19)</span></span>
+        <span><span class="leg-dot" style="background:#4ade80"></span><span style="color:#4ade80">NY (19-06)</span></span>
+        <span><span class="leg-dot" style="background:#00e5ff"></span><span style="color:#22d3ee">VA (70%)</span></span>
+        <span><span class="leg-dot" style="background:#ff1e1e"></span><span style="color:#ff4d4d">POC</span></span>
+        <span style="color:#e2e8f0">--- D-VWAP</span>
+        <span style="color:#c084fc">— EMA9</span>
+        <span style="color:#fbbf24">— EMA21</span>
+        <span style="color:#22d3ee">— SMA200</span>
+        <span id="viewInfo" onclick="resetToLive()" title="Wheel: Zoom | Drag: Pan | Double-click: Reset" style="color:#22c55e;margin-left:auto">LIVE</span>
+      </div>
+      <div class="chart-box">
+        <canvas id="chartCanvas"></canvas>
+      </div>
+    </div>
+
+    <!-- DASHBOARD BOXES (MOVED BELOW CHART) -->
     <div class="manual-levels-bar mono">
       <span class="manual-label">MANUAL LEVELS (OPTIONAL):</span>
       <span class="ml-wrap">CW <input type="number" id="manualCwInput" step="1" placeholder="0=Off" oninput="onManualLevelsChange()" /></span>
@@ -355,51 +401,8 @@
       </div>
     </div>
 
+    <!-- KEY LEVELS & ORDERFLOW SUMMARY -->
     <div class="main-grid">
-      <div class="panel">
-        <div class="chart-toolbar">
-          <div class="tf-group mono" id="tfButtons">
-            <button class="tf-btn" data-tf="1m" onclick="setTF('1m')">1M</button>
-            <button class="tf-btn active" data-tf="5m" onclick="setTF('5m')">5M</button>
-            <button class="tf-btn" data-tf="15m" onclick="setTF('15m')">15M</button>
-            <button class="tf-btn" data-tf="30m" onclick="setTF('30m')">30M</button>
-            <button class="tf-btn" data-tf="1h" onclick="setTF('1h')">1H</button>
-          </div>
-          <div class="controls mono">
-            <select id="vpScope" onchange="scheduleDraw();" title="Volume Profile candle range">
-              <option value="sessions" selected>VP: Sessions (Asia/LDN/NY)</option>
-              <option value="visible">VP: Visible</option>
-              <option value="day">VP: BD-Day</option>
-            </select>
-            <select id="vpType" onchange="scheduleDraw();" title="Profile mode">
-              <option value="volume" selected>Volume Profile</option>
-              <option value="delta">Delta Profile</option>
-              <option value="askbid">Ask/Bid Profile</option>
-            </select>
-            <select id="vpRows" onchange="scheduleDraw();" title="Profile row resolution">
-              <option value="40">Rows: 40</option>
-              <option value="70" selected>Rows: 70</option>
-              <option value="110">Rows: 110</option>
-            </select>
-          </div>
-        </div>
-        <div class="legend mono">
-          <span><span class="leg-dot" style="background:#38bdf8"></span><span style="color:#38bdf8">ASIA (06-14)</span></span>
-          <span><span class="leg-dot" style="background:#facc15"></span><span style="color:#facc15">LDN (14-19)</span></span>
-          <span><span class="leg-dot" style="background:#4ade80"></span><span style="color:#4ade80">NY (19-06)</span></span>
-          <span><span class="leg-dot" style="background:#00e5ff"></span><span style="color:#22d3ee">VA (70%)</span></span>
-          <span><span class="leg-dot" style="background:#ff1e1e"></span><span style="color:#ff4d4d">POC</span></span>
-          <span style="color:#e2e8f0">--- D-VWAP</span>
-          <span style="color:#c084fc">— EMA9</span>
-          <span style="color:#fbbf24">— EMA21</span>
-          <span style="color:#22d3ee">— SMA200</span>
-          <span id="viewInfo" onclick="resetToLive()" title="Wheel: Zoom | Drag: Pan | Double-click: Reset" style="color:#22c55e;margin-left:auto">LIVE</span>
-        </div>
-        <div class="chart-box">
-          <canvas id="chartCanvas"></canvas>
-        </div>
-      </div>
-
       <div class="panel bottom-grid">
         <div>
           <div class="side-head">
